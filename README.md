@@ -1,5 +1,39 @@
 # Modeling & talent agency platform
 
+## Production server: filmedbyshrey.in
+
+The production deployment uses host Nginx with a Let's Encrypt certificate.
+`docker-compose.override.yml` disables Caddy and exposes the application gateway
+only at `127.0.0.1:8080`. Host Nginx forwards requests to that gateway, which
+routes frontend, API, staff, and public media requests. Its forwarded protocol
+header must come from the trusted host proxy. Private media is never served.
+
+On the server, use `/opt/agency` and ordinary `sudo docker compose` commands;
+Compose loads the override automatically. To update uploaded code:
+
+```bash
+cd /opt/agency
+sudo /usr/local/bin/agency-backup
+sudo docker compose --parallel 1 build
+sudo docker compose up -d
+sudo docker compose ps
+```
+
+The live host configuration is `deploy/nginx-host.conf`, installed at
+`/etc/nginx/sites-available/agency`. It requires an issued certificate and
+`deploy/nginx-cloudflare.conf` installed in `/etc/nginx/conf.d/`. Cloudflare stays
+in Flexible mode at the owner’s request. Nginx trusts the forwarded HTTPS
+protocol only from Cloudflare source networks, preventing redirect loops and
+preserving secure cookie/CSRF behavior. Browser-to-Cloudflare traffic is HTTPS;
+Cloudflare-to-origin traffic is HTTP in this mode. The origin also supports
+HTTPS for a future switch to Full (strict). Check changes with `sudo nginx -t`
+before reloading Nginx. Certificate renewal uses the
+`certbot.timer` systemd timer. Daily database/media backups are stored locally in
+`/opt/agency-backups`; off-server backup storage still needs configuration.
+
+The legacy Caddy/domain instructions below describe the original deployment,
+and do not apply while the production override is present.
+
 A managed modeling and casting agency website built from the SRS (v1.0, 16 Dec 2026). It has four parts:
 
 - **Public site and talent directory**, with filters for work city, language, category, age, height and Instagram followers.

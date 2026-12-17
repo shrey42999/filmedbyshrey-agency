@@ -49,6 +49,15 @@ class PublicStorage(_SettingsStorage):
     root_setting = "PUBLIC_MEDIA_ROOT"
     url_setting = "PUBLIC_MEDIA_URL"
 
+    # The web server runs as a different user and mounts only this public volume.
+    @property
+    def file_permissions_mode(self):
+        return 0o644
+
+    @property
+    def directory_permissions_mode(self):
+        return 0o755
+
 
 _private = PrivateStorage()
 _public = PublicStorage()

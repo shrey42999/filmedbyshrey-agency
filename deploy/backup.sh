@@ -3,8 +3,7 @@
 set -euo pipefail
 cd /opt/agency
 DEST=/opt/agency-backups; mkdir -p "$DEST"; TS=$(date +%Y%m%d-%H%M)
-set -a; . ./.env; set +a
-docker compose exec -T db pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc > "$DEST/db-$TS.dump"
+docker compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > "$DEST/db-$TS.dump"
 for v in media_private media_public; do
   docker run --rm -v agency_${v}:/v:ro -v "$DEST":/out alpine tar czf /out/${v}-$TS.tgz -C /v .
 done

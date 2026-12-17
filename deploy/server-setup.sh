@@ -49,7 +49,7 @@ $DOCKER image prune -f >/dev/null
 # 5) Daily backups at 02:30 server time
 need_sudo install -m 755 deploy/backup.sh /usr/local/bin/agency-backup
 if ! need_sudo crontab -l 2>/dev/null | grep -q agency-backup; then
-  (need_sudo crontab -l 2>/dev/null; echo "30 2 * * * /usr/local/bin/agency-backup >> /var/log/agency-backup.log 2>&1") | need_sudo crontab -
+  (need_sudo crontab -l 2>/dev/null || true; echo "30 2 * * * /usr/local/bin/agency-backup >> /var/log/agency-backup.log 2>&1") | need_sudo crontab -
 fi
 
 # 6) Owner account (first run only)

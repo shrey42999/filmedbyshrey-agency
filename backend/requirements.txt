@@ -6,6 +6,7 @@ qrcode==8.3
 psycopg[binary]==3.3.10
 celery==5.7.0
 redis==8.2.1
+packaging>=24,<27
 gunicorn==27.0.1
 whitenoise==6.12.0
 pillow>=12,<14
