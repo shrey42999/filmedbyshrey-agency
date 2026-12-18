@@ -30,12 +30,16 @@ def package_payload(p):
 
 
 class PackageListView(APIView):
+    permission_classes = [IsModel]
+
     def get(self, request):
         qs = PortfolioPackage.objects.filter(is_active=True).prefetch_related("images")
         return Response({"results": [package_payload(p) for p in qs], "featured_policy_text": SiteSettings.get().featured_policy_text})
 
 
 class PackageDetailView(APIView):
+    permission_classes = [IsModel]
+
     def get(self, request, slug):
         p = get_object_or_404(PortfolioPackage.objects.prefetch_related("images"), slug=slug, is_active=True)
         return Response(package_payload(p))

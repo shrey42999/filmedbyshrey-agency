@@ -1,5 +1,6 @@
 export type MyMedia = { id: string; preview_url: string; thumb_url: string; moderation_state: "pending" | "approved" | "rejected"; rejection_reason: string; is_cover: boolean; order: number; kind: string };
 export type MyProfile = {
+  intro: {state: "processing" | "failed" | "pending" | "approved" | "rejected"; url: string | null} | null;
   public_id: string; status: string; status_label: string; review_message: string; pending_changes: string[]; is_live: boolean;
   display_name: string; gender: string; gender_description: string; home_state: number | null; home_city: number | null; home_area: number | null;
   travel_preference: string; experience_level: string; experience_years: number | null; experience_notes: string; height_cm: number | null;

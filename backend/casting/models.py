@@ -447,3 +447,32 @@ class ContractVersion(models.Model):
         if not self.version:
             self.version = (ContractVersion.objects.filter(contract=self.contract).aggregate(m=models.Max("version"))["m"] or 0) + 1
         super().save(*args, **kwargs)
+
+
+class Gig(TimeStamped):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    organization = models.ForeignKey("accounts.Organization", on_delete=models.CASCADE)
+    title = models.CharField(max_length=100)
+    city = models.CharField(max_length=80)
+    requirements = models.TextField(max_length=2000)
+    budget = models.CharField(max_length=80)
+    shoot_date = models.DateField()
+    deadline = models.DateField()
+    closed = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return self.title
+
+
+class GigApplication(TimeStamped):
+    gig = models.ForeignKey(Gig, related_name="applications", on_delete=models.CASCADE)
+    model = models.ForeignKey("talent.ModelProfile", on_delete=models.CASCADE)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["gig", "model"], name="one_application_per_gig")]
+
+    def __str__(self):
+        return f"{self.gig} · {self.model.public_id}"

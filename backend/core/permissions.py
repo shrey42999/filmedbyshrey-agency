@@ -29,20 +29,15 @@ class IsClient(BasePermission):
         return org is not None and org.status == "active"
 
 
-class IsStaffVerified(BasePermission):
-    """Staff API access requires a staff account that passed two-factor verification."""
+def staff_verified(user):
+    return bool(user and user.is_authenticated and user.is_active and user.is_staff)
 
-    message = "Staff access requires two-factor authentication."
+
+class IsStaffVerified(BasePermission):
+    message = "Sign in with an active staff account."
 
     def has_permission(self, request, view):
-        from django.conf import settings
-
-        u = request.user
-        if not (u and u.is_authenticated and u.is_active and u.is_staff):
-            return False
-        if settings.STAFF_MFA_REQUIRED and not (hasattr(u, "is_verified") and u.is_verified()):
-            return False
-        return True
+        return staff_verified(request.user)
 
 
 def StaffPerm(codename):
@@ -56,16 +51,5 @@ def StaffPerm(codename):
     return _P
 
 
-def staff_verified(user):
-    from django.conf import settings
-
-    if not (user and user.is_authenticated and user.is_active and user.is_staff):
-        return False
-    if settings.STAFF_MFA_REQUIRED and not (hasattr(user, "is_verified") and user.is_verified()):
-        return False
-    return True
-
-
 def staff_allowed(user, codename):
-    """Staff permission + two-factor verified session. Use this in API views."""
-    return staff_verified(user) and has_perm(user, codename)
+    return has_perm(user, codename)

@@ -13,7 +13,7 @@ from portfolio.models import PortfolioEnquiry
 from talent import media as media_lib
 from talent import services
 from talent.filters import format_count
-from talent.models import ModelBadge, ModelCategory, ModelLanguage, ModelProfile, ModelWorkLocation, ProfileMedia, ProfileReview
+from talent.models import IntroVideo, ModelBadge, ModelCategory, ModelLanguage, ModelProfile, ModelWorkLocation, ProfileMedia, ProfileReview
 
 def thumb(media, size=90):
     if not media.private_thumb:
@@ -166,7 +166,7 @@ class BadgeFilter(admin.SimpleListFilter):
 
 class ReviewForm(forms.Form):
     decision = forms.ChoiceField(choices=[("approved", "Approve & publish"), ("changes_requested", "Request changes"), ("rejected", "Reject")])
-    approve_pending_media = forms.BooleanField(required=False, initial=True, label="Also approve all photos still pending review")
+    approve_pending_media = forms.BooleanField(required=False, initial=True, label="Approve the pending intro video and photos with this profile")
     message = forms.CharField(required=False, widget=forms.Textarea(attrs={"rows": 3}), label="Message to model (required for changes/reject)")
     internal_notes = forms.CharField(required=False, widget=forms.Textarea(attrs={"rows": 2}), label="Internal notes (staff only)")
 
@@ -541,3 +541,57 @@ class ModelBadgeAdmin(admin.ModelAdmin):
     def has_delete_permission(self, request, obj=None):
         return False
 
+
+
+@admin.register(IntroVideo, site=staff_site)
+class IntroAdmin(admin.ModelAdmin):
+    list_display = ("model", "preview", "state", "created_at")
+    list_filter = ("state",)
+    list_select_related = ("model",)
+    search_fields = ("model__public_id", "model__display_name")
+    actions = ("approve", "reject")
+    fields = readonly_fields = ("model", "preview", "state", "created_at")
+
+    def has_module_permission(self, request):
+        return has_perm(request.user, "models_review")
+
+    def has_view_permission(self, request, obj=None):
+        return self.has_module_permission(request)
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    has_delete_permission = has_change_permission
+
+    @admin.display(description="Intro video")
+    def preview(self, obj):
+        if obj.state not in ("pending", "approved"):
+            return "—"
+        return format_html('<video controls playsinline preload="none" width="240" style="max-height:240px" src="/api/v1/intro/{}"></video>', obj.pk)
+
+    @admin.action(description="Approve selected introductions", permissions=["view"])
+    def approve(self, request, queryset):
+        self.moderate(request, queryset, "approved")
+
+    @admin.action(description="Reject selected introductions", permissions=["view"])
+    def reject(self, request, queryset):
+        self.moderate(request, queryset, "rejected")
+
+    def moderate(self, request, queryset, state):
+        from django.db import transaction
+        from core.notify import notify
+
+        with transaction.atomic():
+            count = 0
+            for video in queryset.select_for_update().filter(state__in=["pending", "approved"]).exclude(state=state):
+                video.state = state
+                video.save()
+                audit(request.user, f"intro:{state}", video, request=request)
+                notify(video.model.user, "intro_review", f"Intro video {state}",
+                       "Please upload a replacement." if state == "rejected" else "Your intro has been approved.",
+                       "/model/photos", send_email=False)
+                count += 1
+        self.message_user(request, f"{count} intro video(s) {state}.")

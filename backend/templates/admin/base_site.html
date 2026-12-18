@@ -1,18 +1,42 @@
-{% extends "admin/base.html" %}
-{% block title %}{% if subtitle %}{{ subtitle }} | {% endif %}{{ title }} | {{ site_title|default:_('Staff portal') }}{% endblock %}
-{% block extrastyle %}{{ block.super }}
-<style>
-:root, html[data-theme="light"] {
-  --primary: #23272b; --secondary: #23272b; --accent: #f9e1e2; --primary-fg: #fff;
-  --header-color: #fff; --header-branding-color: #fff; --header-bg: #23272b; --header-link-color: #fff;
-  --breadcrumbs-bg: #c22c36; --breadcrumbs-link-fg: #fff; --breadcrumbs-fg: #fde8ea;
-  --link-fg: #9e2029; --link-hover-color: #c22c36; --link-selected-fg: #c22c36;
-  --button-bg: #c22c36; --button-hover-bg: #9e2029; --default-button-bg: #23272b; --default-button-hover-bg: #000;
-  --selected-row: #fdf1f1;
-}
-#header { padding: 12px 40px; }
-#site-name a { font-weight: 700; letter-spacing: -0.02em; }
-.module h2, .module caption, .inline-group h2 { background: #23272b; }
-</style>{% endblock %}
-{% block branding %}<div id="site-name"><a href="{% url 'admin:index' %}">{{ site_header|default:_('Staff portal') }}</a></div>{% endblock %}
-{% block nav-global %}{% endblock %}
+{% load static %}<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">
+<title>{% block title %}{% firstof current_section.name title %} · {{ site_header }}{% endblock %}</title>
+{% if opts or not overview_page %}<link rel="stylesheet" href="{% static 'admin/css/base.css' %}">{% endif %}
+{% block extrastyle %}{% endblock %}{% block extrahead %}{% endblock %}
+<link rel="stylesheet" href="{% static 'studio/studio.css' %}">
+<script defer src="{% static 'studio/studio.js' %}"></script>
+</head><body class="studio {% if is_popup %}popup {% endif %}{% block bodyclass %}{% endblock %}" data-admin-utc-offset="{% now 'Z' %}">
+{% include "staff/icons.html" %}
+{% if not is_popup and has_permission %}
+<aside id="rail">
+  <a class="wordmark" href="{% url 'admin:index' %}">{% include "staff/mark.html" %}{{ site_header }}</a>
+  <nav aria-label="Workspace">
+    <a href="{% url 'admin:index' %}" {% if overview_page %}aria-current="page"{% endif %}><svg class="ico"><use href="#i-grid"/></svg>Overview</a>
+    {% for group, links in groups_nav %}
+      <h2>{{ group }}</h2>
+      {% for link in links %}<a href="{{ link.url }}" {% if current_section == link %}aria-current="page"{% endif %}><svg class="ico"><use href="#i-{{ link.icon }}"/></svg>{{ link.name }}</a>{% endfor %}
+    {% endfor %}
+  </nav>
+  <a class="visit" href="/" target="_blank" rel="noopener">View website <svg class="ico"><use href="#i-open"/></svg></a>
+</aside>
+<button class="scrim" aria-label="Close navigation"></button>
+<header class="top">
+<button id="menu" aria-controls="rail" aria-expanded="false" aria-label="Toggle navigation"><svg class="ico"><use href="#i-menu"/></svg></button>
+<button id="find"><svg class="ico"><use href="#i-search"/></svg>Search workspace <kbd>⌘ K</kbd></button>
+<div class="topright">
+{% if sections.notification %}<a href="{{ sections.notification.url }}" aria-label="Notifications"><svg class="ico"><use href="#i-bell"/></svg></a>{% endif %}
+<details class="account"><summary><b>{{ user.email|first|upper }}</b><span>{% firstof user.first_name user.email|truncatechars:24 %}<small>{% if user.is_superuser %}Owner{% else %}Staff{% endif %}</small></span>⌄</summary>
+<div><a href="{% url 'admin:password_change' %}">Change password</a>
+<form action="{% url 'admin:logout' %}" method="post">{% csrf_token %}<button>Sign out</button></form></div></details>
+</div></header>
+<dialog id="finder" data-url="{% url 'admin:workspace_search' %}"><form method="dialog"><input type="search" placeholder="Find a page, model or enquiry" aria-label="Search workspace" autocomplete="off"><button aria-label="Close search">Esc</button></form><section aria-live="polite"></section></dialog>
+{% endif %}
+<main id="surface">
+{% if messages %}<ul class="messagelist">{% for message in messages %}<li class="{{ message.tags }}" role="status">{{ message }}</li>{% endfor %}</ul>{% endif %}
+{% if not is_popup and has_permission and not overview_page %}
+<div class="trail"><a href="{% url 'admin:index' %}">Overview</a>{% if current_section %} / <a href="{{ current_section.url }}">{{ current_section.name }}</a>{% endif %}</div>
+{% endif %}
+{% block content_title %}<h1>{{ title }}</h1>{% endblock %}
+{% block content %}{{ content }}{% endblock %}
+</main>{% block extrabody %}{% endblock %}</body></html>

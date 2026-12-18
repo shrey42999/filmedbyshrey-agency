@@ -1,17 +1,51 @@
-{% extends "admin/index.html" %}
-{% block extrastyle %}{{ block.super }}
-<style>
- .ops-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px;margin:0 0 24px}
- .ops-card{display:block;border:1px solid var(--hairline-color);border-radius:12px;padding:14px 16px;text-decoration:none!important;background:var(--body-bg)}
- .ops-card .n{font-size:28px;font-weight:700;color:var(--body-fg)}
- .ops-card .l{color:var(--body-quiet-color);font-size:13px}
- .ops-card.hot{border-color:#c22c36}
- .ops-card.hot .n{color:#c22c36}
-</style>{% endblock %}
+{% extends "admin/base_site.html" %}
+{% block content_title %}{% endblock %}
 {% block content %}
-<h2 style="margin-top:0">Today</h2>
-<div class="ops-grid">
-{% for row in dashboard %}<a class="ops-card{% if row.count %} hot{% endif %}" href="{{ row.url }}"><div class="n">{{ row.count }}</div><div class="l">{{ row.label }}</div></a>{% endfor %}
+<div class="heading">
+  <div><span class="eyebrow">{{ today|date:"l, j F Y" }}</span><h1>Agency overview</h1></div>
+  {% if sections.booking.add or sections.quote.add or sections.user.add or sections.payment.add %}
+  <details class="create"><summary class="primary"><svg class="ico"><use href="#i-plus"/></svg> Create new</summary><div>
+    {% if sections.booking.add %}<a href="{{ sections.booking.add }}">Booking</a>{% endif %}
+    {% if sections.quote.add %}<a href="{{ sections.quote.add }}">Quote</a>{% endif %}
+    {% if sections.payment.add %}<a href="{{ sections.payment.add }}">Payment</a>{% endif %}
+    {% if sections.user.add %}<a href="{{ sections.user.add }}">User</a>{% endif %}
+  </div></details>{% endif %}
 </div>
-{{ block.super }}
+<div class="metrics">
+  {% for card in cards %}<a class="panel metric" href="{{ card.url }}"><span class="tile"><svg class="ico"><use href="#i-{{ card.icon }}"/></svg></span><svg class="ico"><use href="#i-open"/></svg><strong>{{ card.count }}</strong>{{ card.label }}</a>{% endfor %}
+</div>
+<div class="columns">
+<div>
+{% if series %}
+<section class="panel">
+  <div class="sectiontitle"><h2>Enquiry activity</h2>
+    <div class="switch"><a href="?days=7" {% if days == 7 %}aria-current="true"{% endif %}>7 days</a><a href="?days=30" {% if days == 30 %}aria-current="true"{% endif %}>30 days</a></div>
+  </div>
+  <div class="legend">{% for group in series %}<span>{{ group.label }} <b>{{ group.total }}</b></span>{% endfor %}</div>
+  <div class="chart"><div class="axis"><span>{{ peak }}</span><span>0</span></div>
+  {% for bar in bars %}<div class="bar" tabindex="0" aria-label="{{ bar.day|date:'j M' }} · {{ bar.summary }}">
+    {% for height in bar.heights %}<i style="height:{{ height }}%"></i>{% endfor %}
+    {% if bar.tick %}<span>{{ bar.day|date:"j M" }}</span>{% endif %}
+  </div>{% endfor %}
+  {% if not total %}<span class="no-data">No enquiries in the last {{ days }} days</span>{% endif %}</div>
+</section>
+<section class="panel">
+<div class="sectiontitle"><h2>Recent enquiries</h2></div>
+<div class="tablebox"><table class="recent"><thead><tr><th>Project</th><th>Reference</th><th>Received</th><th>Status</th></tr></thead><tbody>
+{% for e in recent %}<tr><td><a href="{{ e.url }}">{{ e.title }}</a><small>{{ e.by }}</small></td><td>{{ e.ref }}</td><td>{{ e.date|date:"j M, Y" }}</td><td><span class="tag">{{ e.status }}</span></td></tr>
+{% empty %}<tr><td colspan="4" class="empty">New brand and portfolio enquiries will appear here.</td></tr>{% endfor %}
+</tbody></table></div>
+<div class="panelinks">{% if sections.campaignenquiry %}<a href="{{ sections.campaignenquiry.url }}">All brand enquiries →</a>{% endif %}{% if sections.portfolioenquiry %}<a href="{{ sections.portfolioenquiry.url }}">Portfolio requests →</a>{% endif %}</div></section>
+{% endif %}
+{% if sections.booking %}<section class="panel"><div class="sectiontitle"><h2>Upcoming shoots</h2><a href="{{ sections.booking.url }}">All bookings →</a></div>
+{% for shoot in shoots %}<a class="row" href="{{ shoot.url }}"><time>{{ shoot.at|date:"d" }}<small>{{ shoot.at|date:"M" }}</small></time><span>{{ shoot.title }}<small>{{ shoot.at|date:"g:i A" }} · {{ shoot.location }}</small></span></a>
+{% empty %}<p class="empty">No confirmed shoots coming up.</p>{% endfor %}</section>{% endif %}
+</div>
+<div>
+{% if queue %}<section class="panel"><div class="sectiontitle"><h2>Work queue</h2></div>
+{% for item in queue %}<a class="row queue" href="{{ item.url }}"><svg class="ico"><use href="#i-{{ item.icon }}"/></svg>{{ item.label }}<b {% if item.count %}class="hot"{% endif %}>{{ item.count }}</b><svg class="ico"><use href="#i-next"/></svg></a>{% endfor %}
+</section>{% endif %}
+</div>
+</div>
+{% if not sections %}<p class="panel empty">Your staff account has no assigned sections. Ask the owner to add you to an access group.</p>{% endif %}
 {% endblock %}

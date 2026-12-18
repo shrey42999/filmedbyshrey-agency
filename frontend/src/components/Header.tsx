@@ -5,8 +5,6 @@ import { useEffect, useState } from "react";
 import { useSession } from "@/lib/session";
 
 const NAV = [
-  { href: "/talent", label: "Find models" },
-  { href: "/packages", label: "Portfolio shoots" },
   { href: "/how-it-works", label: "How it works" },
   { href: "/about", label: "About" },
   { href: "/contact", label: "Contact" },
@@ -26,6 +24,14 @@ export function Logo({ name }: { name: string }) {
 export default function Header() {
   const { me, site, logout } = useSession();
   const path = usePathname();
+  const links = [
+    ...(me?.role === "client" ? [
+      { href: "/talent", label: "Find models" }, { href: "/brand/gigs", label: "My gigs" },
+    ] : me?.role === "model" ? [
+      { href: "/model/gigs", label: "Find gigs" }, { href: "/packages", label: "Portfolio shoots" },
+    ] : []),
+    ...NAV,
+  ];
   const [open, setOpen] = useState(false);
   const [acct, setAcct] = useState(false);
   useEffect(() => {
@@ -33,13 +39,15 @@ export default function Header() {
     setAcct(false);
   }, [path]);
   const portal = me?.role === "model" ? [
+    { href: "/model/gigs", label: "Find gigs" },
     { href: "/model/dashboard", label: "Dashboard" },
     { href: "/model/profile", label: "Edit profile" },
-    { href: "/model/photos", label: "Photos" },
+    { href: "/model/photos", label: "Photos & video" },
     { href: "/model/requests", label: "Shoot requests" },
     { href: "/model/bookings", label: "Bookings" },
     { href: "/model/settings", label: "Account settings" },
   ] : me?.role === "client" ? [
+    { href: "/brand/gigs", label: "My gigs" },
     { href: "/brand/enquiries", label: "My enquiries" },
     { href: "/brand/shortlist", label: "Shortlist" },
     { href: "/brand/enquiry/new", label: "New enquiry" },
@@ -51,7 +59,7 @@ export default function Header() {
       <div className="mx-auto flex h-16 max-w-[1240px] items-center justify-between gap-4 px-5">
         <Logo name={site?.agency_name || "Agency"} />
         <nav className="hidden items-center gap-1 lg:flex" aria-label="Main">
-          {NAV.map((n) => (
+          {links.map((n) => (
             <Link key={n.href} href={n.href} className={`rounded-full px-3.5 py-2 text-[14.5px] font-medium transition hover:bg-cloud ${path.startsWith(n.href) ? "text-studio" : ""}`}>
               {n.label}
             </Link>
@@ -92,7 +100,7 @@ export default function Header() {
       </div>
       {open && (
         <nav className="border-t border-line bg-white px-5 py-3 lg:hidden" aria-label="Mobile">
-          {NAV.map((n) => (
+          {links.map((n) => (
             <Link key={n.href} href={n.href} className="block rounded-xl px-2 py-3 text-[16px] font-medium">{n.label}</Link>
           ))}
           {!me?.authenticated && <Link href="/login" className="block rounded-xl px-2 py-3 text-[16px] font-medium">Sign in</Link>}

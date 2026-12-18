@@ -14,6 +14,23 @@ from core.money import paise_to_rupees_str
 from core.transitions import check_transition, transition
 
 
+class EnquiryFilter(admin.SimpleListFilter):
+    title = "follow-up"
+    parameter_name = "overdue"
+
+    def lookups(self, request, model_admin):
+        return [("yes", "Overdue follow-up"), ("mine", "Assigned to me and open")]
+
+    def queryset(self, request, qs):
+        from django.utils import timezone
+        from core.workspace import open_enquiries
+
+        if self.value() == "yes":
+            return open_enquiries(qs).filter(follow_up_date__lt=timezone.localdate())
+        if self.value() == "mine":
+            return open_enquiries(qs).filter(assigned_to=request.user)
+
+
 class ReasonActionForm(ActionForm):
     reason = forms.CharField(required=False, label="Reason / note", widget=forms.TextInput(attrs={"size": 40}))
 
@@ -31,7 +48,7 @@ class TransitionAdminMixin:
             def clean(self_inner):
                 data = super().clean()
                 inst = self_inner.instance
-                if inst.pk and field in self_inner.changed_data:
+                if not inst._state.adding and field in self_inner.changed_data:
                     original = type(inst).objects.get(pk=inst.pk)
                     try:
                         check_transition(original, data.get(field), field)

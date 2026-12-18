@@ -11,7 +11,7 @@ from core.models import SiteSettings
 from core.notify import notify
 from core.transitions import transition
 from talent import media as media_lib
-from talent.models import ModelBadge, ModelCategory, ModelLanguage, ModelProfile, ModelWorkLocation, ProfileMedia, ProfileReview
+from talent.models import IntroVideo, ModelBadge, ModelCategory, ModelLanguage, ModelProfile, ModelWorkLocation, ProfileMedia, ProfileReview
 
 LIVE_LIKE = (ModelProfile.APPROVED, ModelProfile.HIDDEN, ModelProfile.SUSPENDED)
 
@@ -130,9 +130,11 @@ def submission_problems(profile, site=None):
     if not profile.categories.exists():
         problems.append("Choose at least one work category.")
     if not profile.publish_consent_at:
-        problems.append("Please give consent to display your approved profile details and photos.")
+        problems.append("Please give consent to display your approved profile details, photos and intro video.")
     if not profile.session_rate_paise:
         problems.append("Enter your expected session rate (kept private).")
+    if not IntroVideo.objects.filter(model=profile, state__in=("pending", "approved")).exists():
+        problems.append("Upload a required intro video (up to 60 seconds) and wait for processing.")
     usable = profile.media.exclude(moderation_state=ProfileMedia.REJECTED).count()
     if usable < site.min_photos_to_publish:
         problems.append(f"Upload at least {site.min_photos_to_publish} photos (e.g. headshot, full length, another look).")
@@ -203,6 +205,15 @@ def _ensure_cover(profile):
 def review_profile(profile, decision, actor, message="", internal_notes="", approve_pending_media=False, request=None):
     site = SiteSettings.get()
     if decision == "approved":
+        intro = IntroVideo.objects.select_for_update().filter(model=profile).first()
+        if not intro or intro.state not in ("pending", "approved"):
+            raise ValidationError("A processed intro video is required before publishing.")
+        if intro.state == "pending":
+            if not approve_pending_media:
+                raise ValidationError("Review and approve the intro video before publishing.")
+            intro.state = "approved"
+            intro.save()
+            audit(actor, "intro:approve", intro, request=request)
         if approve_pending_media:
             for m in profile.media.filter(moderation_state=ProfileMedia.PENDING):
                 approve_media(m, actor, request)

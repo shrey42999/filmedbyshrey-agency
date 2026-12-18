@@ -6,24 +6,25 @@ from django.utils import timezone
 from django.utils.html import format_html, format_html_join
 
 from casting import services
-from casting.models import Booking, BookingModel, CampaignEnquiry, Contract, ContractVersion, EnquiryModel, Payment, Payout, Quote, QuoteLine, Shortlist
-from core.admin_utils import AttachmentInline, CommunicationInline, StaffNoteInline, StampInlineAuthorMixin, TransitionAdminMixin, get_obj, money, run_action_form
+from casting.models import Booking, BookingModel, CampaignEnquiry, Contract, ContractVersion, EnquiryModel, Gig, GigApplication, Payment, Payout, Quote, QuoteLine, Shortlist
+from core.admin_utils import AttachmentInline, EnquiryFilter, CommunicationInline, StaffNoteInline, StampInlineAuthorMixin, TransitionAdminMixin, get_obj, money, run_action_form
 from core.audit import audit
 from core.permissions import has_perm
 from core.staff_site import staff_site
 from core.transitions import transition
 
 
-class OverdueFilter(admin.SimpleListFilter):
-    title = "follow-up"
-    parameter_name = "overdue"
+class UpcomingFilter(admin.SimpleListFilter):
+    title = "schedule"
+    parameter_name = "upcoming"
 
     def lookups(self, request, model_admin):
-        return [("yes", "Overdue follow-up")]
+        return [("yes", "Confirmed in the next 14 days")]
 
     def queryset(self, request, qs):
         if self.value() == "yes":
-            return qs.filter(follow_up_date__lt=timezone.localdate()).exclude(status__in=("closed", "lost", "rejected", "cancelled", "completed"))
+            from core.workspace import upcoming_shoots
+            return upcoming_shoots(qs)
 
 
 class StatusInFilter(admin.SimpleListFilter):
@@ -50,7 +51,7 @@ class EnquiryModelInline(admin.TabularInline):
 @admin.register(CampaignEnquiry, site=staff_site)
 class CampaignEnquiryAdmin(StampInlineAuthorMixin, TransitionAdminMixin, admin.ModelAdmin):
     list_display = ("reference", "title", "organization", "status", "assigned_to", "priority", "follow_up_date", "number_of_models", "created_at")
-    list_filter = (OverdueFilter, StatusInFilter, "status", "priority", "assigned_to", "project_type")
+    list_filter = (EnquiryFilter, StatusInFilter, "status", "priority", "assigned_to", "project_type")
     search_fields = ("reference", "title", "organization__name")
     list_select_related = ("organization", "assigned_to")
     inlines = [EnquiryModelInline, StaffNoteInline, CommunicationInline, AttachmentInline]
@@ -224,7 +225,7 @@ class PaymentInline(admin.TabularInline):
 @admin.register(Booking, site=staff_site)
 class BookingAdmin(StampInlineAuthorMixin, admin.ModelAdmin):
     list_display = ("reference", "parent", "starts_at", "ends_at", "location_summary", "status", "paid")
-    list_filter = ("status",)
+    list_filter = (UpcomingFilter, "status")
     search_fields = ("reference", "campaign_enquiry__reference", "portfolio_enquiry__reference", "models__model__public_id")
     inlines = [BookingModelInline, PaymentInline, StaffNoteInline]
     raw_id_fields = ("campaign_enquiry", "portfolio_enquiry", "accepted_quote")
@@ -482,3 +483,24 @@ class ShortlistAdmin(admin.ModelAdmin):
     def has_change_permission(self, request, obj=None):
         return False
 
+
+
+@admin.register(Gig, site=staff_site)
+class GigAdmin(admin.ModelAdmin):
+    list_display = ("title", "organization", "city", "deadline", "shoot_date", "closed")
+    list_filter = ("closed",)
+    search_fields = ("title", "city", "organization__name")
+    readonly_fields = ("organization",)
+
+    def has_add_permission(self, request):
+        return False
+
+
+@admin.register(GigApplication, site=staff_site)
+class ApplicationAdmin(admin.ModelAdmin):
+    list_display = ("gig", "model", "created_at")
+    search_fields = ("gig__title", "model__public_id")
+    readonly_fields = ("gig", "model", "created_at")
+
+    def has_add_permission(self, request):
+        return False

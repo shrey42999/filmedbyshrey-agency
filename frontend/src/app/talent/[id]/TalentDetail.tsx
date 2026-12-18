@@ -9,6 +9,7 @@ import { Alert, Empty, LinkButton, Spinner } from "@/components/ui";
 import ShortlistButton from "@/components/ShortlistButton";
 
 type Detail = {
+  intro_url?: string | null;
   public_id: string; display_name: string; base_city: string | null; base_state: string | null; categories: string[]; verified: boolean; featured: boolean;
   cover_url: string | null; preview: boolean; age?: number; gender?: string; languages?: string[]; followers_display?: string; followers_band?: string;
   followers_status?: string; experience?: string; pricing?: { mode: string; amount_paise?: number; hours?: number }; base_area?: string; work_locations?: string[];
@@ -74,6 +75,10 @@ export default function TalentDetail({ id }: { id: string }) {
           ) : (
             <Portrait src={null} alt={m.display_name} />
           )}
+          {m.intro_url && <section className="mt-6">
+            <h2 className="mb-3 text-xl">Intro video</h2>
+            <video aria-label="Intro video" className="max-h-[70vh] w-full rounded-2xl bg-ink" controls playsInline preload="metadata" src={m.intro_url} />
+          </section>}
         </div>
         <div>
           <div className="flex flex-wrap gap-2">

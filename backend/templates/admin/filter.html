@@ -1,0 +1,3 @@
+<label>{{ title|capfirst }}
+<select class="filter-choice">{% for choice in choices %}<option value="{{ choice.query_string }}" {% if choice.selected %}selected{% endif %}>{{ choice.display }}</option>{% endfor %}</select>
+</label>

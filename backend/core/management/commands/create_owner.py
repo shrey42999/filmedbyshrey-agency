@@ -21,4 +21,4 @@ class Command(BaseCommand):
         self.stdout.write(self.style.SUCCESS(f"Owner account created: {email}"))
         if not password:
             self.stdout.write(f"Temporary password: {pw}")
-        self.stdout.write("Sign in at /staff/ — you'll be asked to set up two-factor authentication on first sign-in.")
+        self.stdout.write("Sign in at /staff/ with your email and password.")

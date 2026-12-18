@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import IntroVideo from "@/components/IntroVideo";
 import { api } from "@/lib/api";
 import { useApi } from "@/lib/session";
 import { MyMedia, MyProfile } from "@/lib/model";
@@ -111,8 +112,9 @@ export default function Photos() {
 
   return (
     <div>
-      <h1 className="text-[36px]">Photos</h1>
-      <p className="mt-2 max-w-2xl text-muted">Add at least {p.min_photos}: a clear headshot, a full-length shot and another look. Up to {p.max_photos} photos, {p.max_photo_mb} MB each. Every photo is reviewed before brands can see it.</p>
+      <h1 className="text-[36px]">Photos &amp; video</h1>
+      <IntroVideo profile={p} />
+      <p className="mt-6 max-w-2xl text-muted">Add at least {p.min_photos}: a clear headshot, a full-length shot and another look. Up to {p.max_photos} photos, {p.max_photo_mb} MB each. Every photo is reviewed before brands can see it.</p>
 
       <Card className="mt-6">
         <h2 className="text-xl">Add photos</h2>

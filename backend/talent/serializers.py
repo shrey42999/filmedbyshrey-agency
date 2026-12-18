@@ -12,6 +12,7 @@ from rest_framework import serializers
 from catalog.models import Language, Location, WorkCategory
 from core.models import SiteSettings
 from core.moderation import validate_no_contact
+from talent.video import payload as intro_payload
 from talent.filters import follower_band, format_count
 from talent.models import ModelLanguage, ModelProfile, ProfileMedia
 
@@ -102,6 +103,7 @@ def talent_detail(profile, site, preview=False):
             "availability_notes": profile.availability_notes,
             "available_from": profile.available_from.isoformat() if profile.available_from else None,
             "followers_checked_at": profile.followers_checked_at.date().isoformat() if profile.followers_checked_at else None,
+            "intro_url": f"/api/v1/intro/{profile.intro_video.pk}" if getattr(profile, "intro_video", None) and profile.intro_video.state == "approved" else None,
             "gallery": [_media_public(m) for m in _approved_media(profile)],
         }
     )
@@ -242,6 +244,7 @@ def my_profile_payload(profile, site):
             "followers_checked_at": profile.followers_checked_at,
             "update_pending": profile.followers_reported is not None and profile.followers_reported != profile.instagram_followers and profile.status in ("approved", "hidden"),
         },
+        "intro": intro_payload(getattr(profile, "intro_video", None)),
         "media": [my_media_payload(m) for m in media],
         "badges": [{"type": b.badge_type, "expires_at": b.expires_at, "started_at": b.started_at} for b in badges],
         "submission_problems": submission_problems(profile, site) if profile.status in ("draft", "changes_requested", "rejected") else [],

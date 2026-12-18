@@ -120,7 +120,7 @@ function Editor() {
         <h1 className="text-[36px]">Profile details</h1>
         <StatusPill tone={STATUS_TONE[p.status]}>{p.status_label}</StatusPill>
       </div>
-      {sp.get("welcome") && <div className="mt-4"><Alert tone="success">Welcome! Fill in your details, add at least {p.min_photos} photos, then submit your profile for review.</Alert></div>}
+      {sp.get("welcome") && <div className="mt-4"><Alert tone="success">Welcome! Fill in your details, add at least {p.min_photos} photos and one intro video, then submit your profile for review.</Alert></div>}
       {p.review_message && ["changes_requested", "rejected"].includes(p.status) && <div className="mt-4"><Alert tone="warn"><strong>Note from the agency:</strong> {p.review_message}</Alert></div>}
       {live && <div className="mt-4"><Alert>Your profile is live. Changes to public details are reviewed by the agency before they appear. Rate and availability updates apply straight away.</Alert></div>}
 
@@ -247,7 +247,7 @@ function Editor() {
         <Card>
           <h2 className="text-xl">Consent</h2>
           <div className="mt-4">
-            <Checkbox checked={f.publish_consent} onChange={set("publish_consent")} label="I consent to the agency showing my approved profile details and photos to authorised brand accounts." hint="You can withdraw consent at any time — your profile will be hidden immediately." />
+            <Checkbox checked={f.publish_consent} onChange={set("publish_consent")} label="I consent to the agency showing my approved profile details, photos and intro video to authorised brand accounts." hint="You can withdraw consent at any time — your profile will be hidden immediately." />
           </div>
         </Card>
 
@@ -257,7 +257,8 @@ function Editor() {
             {msg && <Alert tone="success">{msg}</Alert>}
             <div className="flex flex-wrap items-center gap-3">
               <Button type="submit" variant={canSubmit ? "outline" : "primary"} busy={busy}>Save changes</Button>
-              {canSubmit && <Button type="button" onClick={submit} busy={submitting}>Save and submit for review</Button>}
+              {canSubmit && !p.intro?.url && <Link className="text-sm font-semibold underline" href="/model/photos">Add required intro video</Link>}
+              {canSubmit && <Button disabled={!p.intro?.url} type="button" onClick={submit} busy={submitting}>Save and submit for review</Button>}
               {canSubmit && p.submission_problems.length > 0 && <span className="text-[13px] text-muted">Still needed: {p.submission_problems.length} item{p.submission_problems.length > 1 ? "s" : ""}. <Link href="/model/dashboard" className="underline">See checklist</Link></span>}
             </div>
           </div>

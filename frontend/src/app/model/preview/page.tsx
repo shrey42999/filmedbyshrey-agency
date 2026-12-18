@@ -17,7 +17,7 @@ export default function Preview() {
   return (
     <div>
       <h1 className="text-[36px]">Profile preview</h1>
-      <div className="mt-3"><Alert>This is roughly how brands will see your profile. Photos still in review are included here but hidden from brands until approved. Your rate, contact details and Instagram handle are never shown.</Alert></div>
+      <div className="mt-3"><Alert>This is roughly how brands will see your profile. Photos and videos still in review are included here but hidden from brands until approved. Your rate, contact details and Instagram handle are never shown.</Alert></div>
       <div className="mt-8 grid gap-8 lg:grid-cols-[1fr_1fr]">
         <div>
           {photos.length ? (
@@ -34,6 +34,7 @@ export default function Preview() {
               ))}</div>
             </>
           ) : <div className="backdrop-sweep aspect-[4/5] rounded-[var(--radius-card)]" />}
+          {p.intro?.url && <video aria-label="Intro video" className="mt-4 max-h-96 w-full rounded-2xl bg-ink" controls playsInline preload="metadata" src={p.intro.url} />}
         </div>
         <div>
           <div className="flex gap-2">{p.badges.some((b) => b.type === "featured") && <FeaturedBadge />}{p.badges.some((b) => b.type === "verified") && <VerifiedBadge />}</div>

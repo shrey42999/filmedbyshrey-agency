@@ -1,48 +1,28 @@
-{% extends "admin/base_site.html" %}
-{% block title %}Staff sign in{% endblock %}
-{% block extrastyle %}{{ block.super }}
-<style>
-  .mfa-wrap{max-width:420px;margin:40px auto;background:var(--body-bg);padding:28px;border:1px solid var(--hairline-color);border-radius:12px}
-  .mfa-wrap label{display:block;font-weight:600;margin:12px 0 4px}
-  .mfa-wrap input[type=text],.mfa-wrap input[type=email],.mfa-wrap input[type=password]{width:100%;padding:10px;box-sizing:border-box;font-size:15px}
-  .mfa-wrap .btn{margin-top:18px;width:100%;padding:11px;font-size:15px;background:#c22c36;border:0;color:#fff;border-radius:30px;cursor:pointer}
-  .mfa-err{background:#fdecec;color:#8a1c22;padding:10px;border-radius:8px;margin-bottom:10px}
-  .qr svg{width:220px;height:220px;display:block;margin:12px auto}
-  .secret{font-family:monospace;word-break:break-all;font-size:12px;background:var(--darkened-bg);padding:8px;border-radius:6px}
-</style>{% endblock %}
-{% block nav-breadcrumbs %}{% endblock %}
-{% block content %}
-<div class="mfa-wrap">
-  {% if error %}<div class="mfa-err">{{ error }}</div>{% endif %}
-  {% if step == "password" %}
-    <h1>Staff sign in</h1>
-    <form method="post">{% csrf_token %}
-      <input type="hidden" name="step" value="password"><input type="hidden" name="next" value="{{ next }}">
-      <label for="id_email">Email</label>{{ form.email }}
-      <label for="id_password">Password</label>{{ form.password }}
-      <button class="btn" type="submit">Continue</button>
-    </form>
-    <p style="margin-top:14px;color:var(--body-quiet-color)">Two-factor authentication is required for all staff.</p>
-  {% elif step == "enroll" %}
-    <h1>Set up two-factor authentication</h1>
-    <p>Signed in as {{ staff_email }}. Scan this QR code with Google Authenticator, Microsoft Authenticator or 1Password, then enter the 6-digit code.</p>
-    <div class="qr">{{ qr }}</div>
-    <p>Can't scan? Enter this key manually:</p><div class="secret">{{ secret_hint }}</div>
-    <form method="post">{% csrf_token %}
-      <input type="hidden" name="step" value="code"><input type="hidden" name="next" value="{{ next }}">
-      <label for="id_code">6-digit code</label>{{ form.code }}
-      <button class="btn" type="submit">Verify &amp; sign in</button>
-    </form>
-    <p><a href="?restart=1">Start over</a></p>
-  {% else %}
-    <h1>Enter your code</h1>
-    <p>Open your authenticator app for {{ staff_email }}.</p>
-    <form method="post">{% csrf_token %}
-      <input type="hidden" name="step" value="code"><input type="hidden" name="next" value="{{ next }}">
-      <label for="id_code">6-digit code</label>{{ form.code }}
-      <button class="btn" type="submit">Sign in</button>
-    </form>
-    <p><a href="?restart=1">Use a different account</a></p>
-  {% endif %}
-</div>
-{% endblock %}
+{% load static %}<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Staff sign in · {{ site_header }}</title>
+<link rel="stylesheet" href="{% static 'studio/studio.css' %}"></head>
+<body class="signin">{% include "staff/icons.html" %}
+<main>
+  <div class="art"><div class="wordmark">{% include "staff/mark.html" %}{{ site_header }}</div>
+    <svg viewBox="0 0 600 600" aria-hidden="true"><defs><linearGradient id="ray" x2="1" y2="1"><stop stop-color="#ffdda2"/><stop offset=".55" stop-color="#ef6353"/><stop offset="1" stop-color="#781a34"/></linearGradient>
+    <path id="petal" d="M300 300Q-10 210 158 45Q342 68 300 300Z" fill="url(#ray)"/></defs>
+    <use href="#petal" transform="rotate(0 300 300)"/><use href="#petal" transform="rotate(36 300 300)"/><use href="#petal" transform="rotate(72 300 300)"/><use href="#petal" transform="rotate(108 300 300)"/><use href="#petal" transform="rotate(144 300 300)"/><use href="#petal" transform="rotate(180 300 300)"/><use href="#petal" transform="rotate(216 300 300)"/><use href="#petal" transform="rotate(252 300 300)"/><use href="#petal" transform="rotate(288 300 300)"/><use href="#petal" transform="rotate(324 300 300)"/></svg>
+    <div class="edition">AGENCY WORKSPACE <span>✳</span> STAFF ACCESS</div></div>
+  <section><form method="post">{% csrf_token %}<input type="hidden" name="next" value="{{ next }}">
+    <div class="wordmark">{% include "staff/mark.html" %}{{ site_header }}</div>
+    <h1>Staff sign in</h1><p>Use your staff account to open the workspace.</p>
+    {% if error or form.errors %}<p role="alert">{{ error|default:"Enter a valid email address and password." }}</p>{% endif %}
+    <label for="email">Email address</label><input name="email" id="email" type="email" autocomplete="username" value="{{ form.email.value|default:'' }}" placeholder="you@agency.com" required autofocus>
+    <label for="password">Password</label><div class="secret"><input type="password" id="password" name="password" required autocomplete="current-password"><button type="button" aria-label="Show password" aria-pressed="false" id="reveal"><svg class="ico"><use href="#i-eye"/></svg></button></div>
+    <button class="primary">Sign in <svg class="ico"><use href="#i-arrow"/></svg></button><a href="/">Back to website</a>
+  </form></section>
+</main>
+<script>
+const toggle = document.getElementById("reveal"), input = document.getElementById("password");
+toggle.onclick = () => {
+  const show = input.type === "password";
+  input.type = show ? "text" : "password";
+  toggle.setAttribute("aria-pressed", String(show));
+  toggle.setAttribute("aria-label", show ? "Hide password" : "Show password");
+};
+</script></body></html>

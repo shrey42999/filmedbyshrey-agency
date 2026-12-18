@@ -1,12 +1,12 @@
 from django.urls import path
 
 from accounts import views as acc
-from casting import views as cast
+from casting import gigs, views as cast
 from catalog.views import CatalogView
 from core import staff_api as staff
 from core import views as core
 from portfolio import views as port
-from talent import views as tal
+from talent import video, views as tal
 
 urlpatterns = [
     # site & master data
@@ -26,12 +26,18 @@ urlpatterns = [
     path("auth/password-reset/confirm", acc.PasswordResetConfirmView.as_view()),
     path("auth/password-change", acc.PasswordChangeView.as_view()),
     path("auth/deletion-request", acc.DeletionRequestView.as_view()),
+    path("client/gigs", gigs.BrandGigs.as_view()),
+    path("client/gigs/<uuid:pk>/close", gigs.CloseGig.as_view()),
+    path("model/gigs", gigs.ModelGigs.as_view()),
+    path("model/gigs/<uuid:pk>/apply", gigs.Apply.as_view()),
     # talent directory
     path("talent", tal.TalentListView.as_view()),
     path("talent/featured", tal.FeaturedView.as_view()),
     path("talent/<str:public_id>", tal.TalentDetailView.as_view()),
     path("packages", port.PackageListView.as_view()),
     path("packages/<slug:slug>", port.PackageDetailView.as_view()),
+    path("intro/<uuid:pk>", video.PlayIntro.as_view()),
+    path("model/me/intro", video.MyIntro.as_view()),
     # model portal
     path("model/me", tal.MyProfileView.as_view()),
     path("model/me/submit", tal.SubmitView.as_view()),

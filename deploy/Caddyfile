@@ -1,5 +1,5 @@
 # SITE_ADDRESS is ":80" until a domain points at the server; set it to the domain
-# (e.g. "shreytalent.in, www.shreytalent.in") and Caddy obtains HTTPS certificates automatically.
+# (e.g. "filmedbyshrey.in, www.filmedbyshrey.in") and Caddy obtains HTTPS certificates automatically.
 {$SITE_ADDRESS::80} {
 	encode zstd gzip
 	request_body {

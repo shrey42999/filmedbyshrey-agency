@@ -40,7 +40,7 @@ class SiteSettings(models.Model):
     DISPLAY_ID = "id"
     DISPLAY_CHOICES = [(DISPLAY_ALIAS, "Approved alias / first name"), (DISPLAY_ID, "Model ID only")]
 
-    agency_name = models.CharField(max_length=120, default="Shrey Talent")
+    agency_name = models.CharField(max_length=120, default="filmedbyshrey")
     tagline = models.CharField(max_length=200, default="A managed modeling & casting agency")
     photography_partner = models.CharField(max_length=120, default="Filmed by Shrey")
     support_email = models.EmailField(blank=True)

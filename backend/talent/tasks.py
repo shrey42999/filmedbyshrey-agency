@@ -30,3 +30,9 @@ def badge_expiry_reminders(days=14):
         notify(b.model.user, "badge_expiring", "Your Featured status expires soon", f"It expires on {b.expires_at:%d %b %Y}. Contact the agency to renew.", "/model/dashboard")
         b.expiry_reminder_sent = True
         b.save(update_fields=["expiry_reminder_sent"])
+
+
+@shared_task(acks_late=True, reject_on_worker_lost=True)
+def compress_intro(video_id):
+    from talent.video import transcode
+    transcode(video_id)

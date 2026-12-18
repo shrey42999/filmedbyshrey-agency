@@ -36,15 +36,17 @@ and do not apply while the production override is present.
 
 A managed modeling and casting agency website built from the SRS (v1.0, 16 Dec 2026). It has four parts:
 
-- **Public site and talent directory**, with filters for work city, language, category, age, height and Instagram followers.
+- **Brand-only talent directory**, with filters for work city, language, category, age, height and Instagram followers.
 - **Model portal**: profile, photos, private rate, follower count, Filmed by Shrey shoot requests and bookings.
 - **Brand portal**: shortlist, campaign enquiries, accepting quotes, bookings, payments and contracts.
-- **Staff portal** at `/staff/`, with mandatory two-factor sign-in. It covers the review queue, photo moderation, badges, the enquiry CRM, quotes, bookings, payments, payouts, contracts, packages, settings and the audit log.
+- **Intro videos** are required for profile submission and gig applications. Upload one MP4 or MOV of up to 50 MB and 60 seconds under Photos & video. Staff review the private 720p copy before brands can see it. Local development and tests require FFmpeg and ffprobe. Docker includes both.
+- **Gigs** at `/brand/gigs` and `/model/gigs`. Brands publish briefs, review live applicant profiles and close calls. Models browse and apply once per gig. Only models can access portfolio packages.
+- **Staff portal** at `/staff/`, with email and password sign-in. It covers the review queue, photo moderation, badges, the enquiry CRM, quotes, bookings, payments, payouts, contracts, packages, settings and the audit log.
 
 | Layer | Tech |
 |---|---|
 | Frontend | Next.js 15 (App Router, TypeScript, Tailwind v4) |
-| Backend | Django 5.2 + Django REST Framework, Django admin as the staff portal |
+| Backend | Django 5.2 + Django REST Framework, custom staff workspace with server-rendered forms |
 | Database | PostgreSQL 16 |
 | Jobs | Celery + Redis (emails, badge expiry and reminders) |
 | Web server | Caddy (routing, gzip, automatic HTTPS once a domain is set) |
@@ -75,14 +77,13 @@ Later runs only upload the code and rebuild. Your `.env`, database and photos ar
 - **80** and **443** from anywhere
 
 ### First sign-in (owner)
-1. Open `http://13.201.89.150/staff/` and sign in with the owner email and temporary password.
-2. Scan the QR code with Google Authenticator, Microsoft Authenticator or 1Password, then enter the 6-digit code. Two-factor sign-in is required for every staff account.
-3. Change your password from the link at the top right.
-4. In **Site settings & policies**, set:
+1. Open `https://filmedbyshrey.in/staff/` and sign in with the owner email and temporary password.
+2. Open the account menu and choose **Change password**.
+3. In **Site settings & policies**, set:
    - the agency name, support email, phone and WhatsApp
    - the hero photo (rights-cleared)
    - the policies (see "Decisions still open" below)
-5. Create staff accounts under **Users** (role "Customer support / casting manager"). Then add each one to a group: *Casting manager*, *Customer support*, *Finance* or *Admin*. Staff set up their own two-factor on first sign-in. If someone loses their phone, delete their device under **TOTP devices**.
+4. Create staff accounts under **Users** (role "Customer support / casting manager"). Then add each one to a group: *Casting manager*, *Customer support*, *Finance* or *Admin*.
 
 ### Turning on a domain + HTTPS
 1. Point the domain's A record at `13.201.89.150`.
@@ -151,22 +152,22 @@ Tests: `cd backend && DJANGO_DEBUG=1 TESTING=1 python manage.py test core.tests`
 - follower thresholds and work-location search
 - package price snapshots and the featured flow
 - quotes, bookings and payments, plus idempotency
-- staff two-factor and upload validation
+- staff authentication and upload validation
 
 ## How privacy is enforced
 - Client and guest API responses are built from explicit allow-lists (`talent/serializers.py`). Phone, email, legal name, date of birth, Instagram handle and link, rates (unless your price policy allows), notes, payouts and file keys are never included.
 - Original photos and unapproved derivatives live in a private volume that the web server can't reach. Approved photos are re-encoded (EXIF/GPS stripped) and copied to the public volume under random names. They are deleted from there when a profile is hidden or suspended.
 - Bios and other client-facing text are checked for phone numbers, emails, links and @handles.
 - Every badge, review, status change, payment and private-data view is written to the **audit log**.
-- Staff can only sign in through `/staff/`, with two-factor. The public login refuses staff accounts.
+- Staff can only sign in through `/staff/`. The public login refuses staff accounts.
 
 ## Decisions still open (SRS section 16)
 Everything below is configurable and nothing is hard-coded. The current defaults:
 
 | Decision | Current default | Where to change |
 |---|---|---|
-| Agency name / domain | "Shrey Talent", IP only | Site settings, `.env` |
-| Guest access | Preview cards; full profiles need a brand login | Site settings |
+| Agency name / domain | `filmedbyshrey`, `filmedbyshrey.in` | Site settings, `.env` |
+| Directory access | Active brand accounts only | API permissions |
 | Price visibility | "Request quotation" (no amounts shown) | Site settings |
 | Display name | Model's alias | Site settings |
 | Minimum age | 18 | Site settings |

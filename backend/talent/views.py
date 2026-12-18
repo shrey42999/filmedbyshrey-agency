@@ -7,11 +7,10 @@ from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from accounts.models import User
 from core.audit import audit
 from core.files import serve_private
 from core.models import SiteSettings
-from core.permissions import IsModel, staff_allowed, staff_verified
+from core.permissions import IsClient, IsModel, staff_allowed
 from talent import media as media_lib
 from talent import services
 from talent.filters import apply_filters
@@ -19,20 +18,6 @@ from talent.models import ModelCategory, ModelLanguage, ModelProfile, ModelWorkL
 from talent.serializers import MyProfileSerializer, SocialSerializer, my_media_payload, my_profile_payload, talent_card, talent_detail
 
 PAGE_SIZE = 24
-
-
-def viewer_mode(request, site):
-    """Returns 'full', 'preview' or 'none' for the talent directory."""
-    u = request.user
-    if staff_verified(u):
-        return "full"
-    if u.is_authenticated and u.role == User.ROLE_CLIENT and u.organization and u.organization.status == "active":
-        return "full"
-    if site.guest_access == SiteSettings.GUEST_OPEN:
-        return "full"
-    if site.guest_access == SiteSettings.GUEST_PREVIEW:
-        return "preview"
-    return "none"
 
 
 def public_queryset():
@@ -49,18 +34,12 @@ def public_queryset():
 
 
 class TalentListView(APIView):
+    permission_classes = [IsClient]
+
     def get(self, request):
         site = SiteSettings.get()
-        mode = viewer_mode(request, site)
-        if mode == "none":
-            return Response({"detail": "Sign in with a brand account to browse talent.", "login_required": True}, status=401)
-        preview = mode == "preview"
-        allow_budget = site.price_visibility != SiteSettings.PRICE_QUOTE and not preview
+        allow_budget = site.price_visibility != SiteSettings.PRICE_QUOTE
         params = request.query_params
-        if preview:
-            # Guests can only use coarse filters in preview mode.
-            allowed = {"q", "work_state", "work_city", "category", "featured", "verified", "sort", "page", "gender"}
-            params = {k: params.getlist(k) if len(params.getlist(k)) > 1 else params.get(k) for k in params if k in allowed}
         qs = apply_filters(public_queryset(), params, site=site, allow_budget=allow_budget)
         try:
             page = max(1, int(request.query_params.get("page", 1)))
@@ -74,31 +53,30 @@ class TalentListView(APIView):
                 "page": page,
                 "page_size": PAGE_SIZE,
                 "pages": (total + PAGE_SIZE - 1) // PAGE_SIZE,
-                "preview": preview,
+                "preview": False,
                 "pricing_filter": allow_budget,
-                "appearance_filter": site.appearance_filter_enabled and not preview,
-                "results": [talent_card(p, site, preview=preview) for p in items],
+                "appearance_filter": site.appearance_filter_enabled,
+                "results": [talent_card(p, site, preview=False) for p in items],
             }
         )
 
 
 class TalentDetailView(APIView):
+    permission_classes = [IsClient]
+
     def get(self, request, public_id):
         site = SiteSettings.get()
-        mode = viewer_mode(request, site)
-        if mode == "none":
-            return Response({"detail": "Sign in with a brand account to view talent.", "login_required": True}, status=401)
         profile = public_queryset().prefetch_related("work_locations__location__parent").filter(public_id__iexact=public_id).first()
         if profile is None:
             raise Http404
-        data = talent_detail(profile, site, preview=(mode == "preview"))
-        u = request.user
-        if u.is_authenticated and u.role == User.ROLE_CLIENT:
-            data["shortlisted"] = u.shortlist.filter(model=profile).exists()
+        data = talent_detail(profile, site, preview=False)
+        data["shortlisted"] = request.user.shortlist.filter(model=profile).exists()
         return Response(data)
 
 
 class FeaturedView(APIView):
+    permission_classes = [IsClient]
+
     """Home page featured section: only eligible, approved profiles with an active featured badge."""
 
     def get(self, request):

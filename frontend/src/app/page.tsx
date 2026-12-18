@@ -1,12 +1,8 @@
+"use client";
 import Link from "next/link";
-import { serverGet } from "@/lib/api";
-import type { Site } from "@/lib/session";
+import { useSession, useApi } from "@/lib/session";
 import ModelCard, { TalentCard } from "@/components/ModelCard";
 import BackdropRolls from "@/components/home/BackdropRolls";
-import { PackageGrid, Package } from "@/components/Packages";
-
-export const revalidate = 60;
-
 const TRUST = [
   ["Contact details stay private", "Brands never see a model's phone, email or social handles."],
   ["One team runs every booking", "Enquiries, negotiation, payments and contracts go through the agency."],
@@ -22,25 +18,24 @@ const STEPS = [
   ["Shoot day, handled", "We manage the advance, contract and coordination through to completion."],
 ];
 
-export default async function Home() {
-  const [site, featured, pkgs] = await Promise.all([
-    serverGet<Site>("/site"),
-    serverGet<{ results: TalentCard[] }>("/talent/featured"),
-    serverGet<{ results: Package[]; featured_policy_text: string }>("/packages"),
-  ]);
-  const models = featured?.results || [];
+export default function Home() {
+  const { site, me } = useSession();
+  const model = me?.role === "model";
+  const brand = me?.role === "client";
+  const { data } = useApi<{ results: TalentCard[] }>(brand ? "/talent/featured" : null);
+  const models = data?.results || [];
   return (
     <>
       <section className="mx-auto grid max-w-[1240px] items-center gap-12 px-5 pb-16 pt-12 md:grid-cols-[1.1fr_1fr] md:pt-16">
         <div>
           <p className="text-[14px] font-semibold text-studio">Managed modeling &amp; casting across India</p>
-          <h1 className="mt-4 text-[44px] leading-[1.02] sm:text-[64px]">Find the right face for your brief. We handle the booking.</h1>
+          <h1 className="mt-4 text-[44px] leading-[1.02] sm:text-[64px]">{model ? "Find your next shoot." : "Find the right face for your brief. We handle the booking."}</h1>
           <p className="mt-6 max-w-xl text-[18px] text-muted">
-            Browse agency-reviewed models by city, language, category and reach. Send one enquiry and our team takes care of availability, quotes, payments and contracts.
+            {model ? "Browse brand requirements, check budgets and dates, and apply with your profile." : "Browse agency-reviewed models or post a gig and review applications. Our team handles availability, quotes, payments and contracts."}
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
-            <Link href="/talent" className="inline-flex h-12 items-center rounded-full bg-studio px-7 text-[15px] font-semibold text-white hover:bg-studio-dark">Find talent</Link>
-            <Link href="/register/model" className="inline-flex h-12 items-center rounded-full border border-ink/20 px-7 text-[15px] font-semibold hover:border-ink">Register as a model</Link>
+            <Link href={model ? "/model/gigs" : brand ? "/talent" : "/register/brand"} className="inline-flex h-12 items-center rounded-full bg-studio px-7 text-[15px] font-semibold text-white hover:bg-studio-dark">{model ? "Find gigs" : brand ? "Find models" : "Join as a brand"}</Link>
+            <Link href={model ? "/packages" : brand ? "/brand/gigs?new=1" : "/register/model"} className="inline-flex h-12 items-center rounded-full border border-ink/20 px-7 text-[15px] font-semibold hover:border-ink">{model ? "Portfolio shoots" : brand ? "Post a gig" : "Register as a model"}</Link>
           </div>
         </div>
         <BackdropRolls image={site?.hero_image} alt={site?.hero_image_alt} />
@@ -60,7 +55,7 @@ export default async function Home() {
         </ul>
       </section>
 
-      <section className="mx-auto max-w-[1240px] px-5 pt-20">
+      {brand && models.length > 0 && <section className="mx-auto max-w-[1240px] px-5 pt-20">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <h2 className="text-[34px] sm:text-[42px]">Featured models</h2>
@@ -68,27 +63,18 @@ export default async function Home() {
           </div>
           <Link href="/talent?featured=1" className="text-[15px] font-semibold underline decoration-studio decoration-2 underline-offset-4">See all featured</Link>
         </div>
-        {models.length ? (
+
           <div className="mt-8 grid grid-cols-2 gap-x-5 gap-y-8 md:grid-cols-4">
             {models.map((m) => <ModelCard key={m.public_id} m={m} />)}
           </div>
-        ) : (
-          <div className="backdrop-sweep mt-8 grid items-center gap-6 rounded-[var(--radius-card)] p-8 md:grid-cols-[1fr_auto]">
-            <div>
-              <p className="font-display text-2xl font-bold tracking-[-0.03em]">Our first featured faces are being shot now.</p>
-              <p className="mt-2 max-w-xl text-muted">Book a portfolio shoot to become eligible for a Featured profile and the gold star in search.</p>
-            </div>
-            <Link href="/packages" className="inline-flex h-11 items-center rounded-full bg-ink px-6 text-sm font-semibold text-white">View shoot packages</Link>
-          </div>
-        )}
-      </section>
+      </section>}
 
-      <section className="mx-auto max-w-[1240px] px-5 pt-24">
+      {!model && <section className="mx-auto max-w-[1240px] px-5 pt-24">
         <div className="grid gap-12 lg:grid-cols-[0.9fr_1.1fr]">
           <div>
             <h2 className="text-[34px] sm:text-[42px]">How booking works for brands</h2>
             <p className="mt-4 max-w-md text-muted">You never have to chase talent directly. Everything happens through your account and our casting team.</p>
-            <Link href="/register/brand" className="mt-6 inline-flex h-11 items-center rounded-full bg-studio px-6 text-sm font-semibold text-white hover:bg-studio-dark">Create a brand account</Link>
+            <Link href={brand ? "/brand/enquiry/new" : "/register/brand"} className="mt-6 inline-flex h-11 items-center rounded-full bg-studio px-6 text-sm font-semibold text-white hover:bg-studio-dark">{brand ? "Send an enquiry" : "Create a brand account"}</Link>
           </div>
           <ol className="divide-y divide-line border-y border-line">
             {STEPS.map(([t, d], i) => (
@@ -102,38 +88,12 @@ export default async function Home() {
             ))}
           </ol>
         </div>
-      </section>
-
-      {pkgs && pkgs.results.length > 0 && (
-        <section className="mt-24 bg-forest text-white">
-          <div className="mx-auto max-w-[1240px] px-5 py-20">
-            <div className="flex flex-wrap items-end justify-between gap-4">
-              <div className="max-w-2xl">
-                <p className="text-[14px] font-semibold text-gold">For models · {site?.photography_partner || "Filmed by Shrey"}</p>
-                <h2 className="mt-3 text-[34px] sm:text-[42px]">Professional portfolio shoots</h2>
-                <p className="mt-3 text-white/75">{pkgs.featured_policy_text}</p>
-              </div>
-              <Link href="/packages" className="inline-flex h-11 items-center rounded-full bg-white px-6 text-sm font-semibold text-forest">Compare packages</Link>
-            </div>
-            <div className="mt-10">
-              <PackageGrid packages={pkgs.results} tone="dark" />
-            </div>
-          </div>
-        </section>
-      )}
-
-      <section className="mx-auto grid max-w-[1240px] gap-5 px-5 pt-24 md:grid-cols-2">
-        <div className="rounded-[var(--radius-card)] bg-blush p-9">
-          <h2 className="text-[30px]">Casting for a campaign?</h2>
-          <p className="mt-3 max-w-md text-ink/75">Tell us the brief even if you haven't picked anyone. Our team will recommend models who fit.</p>
-          <Link href="/brand/enquiry/new" className="mt-6 inline-flex h-11 items-center rounded-full bg-studio px-6 text-sm font-semibold text-white">Send an enquiry</Link>
-        </div>
-        <div className="rounded-[var(--radius-card)] bg-cloud p-9">
-          <h2 className="text-[30px]">Want to model?</h2>
-          <p className="mt-3 max-w-md text-ink/75">Create a free profile, upload your photos and set your rate privately. We review every profile before it goes live.</p>
-          <Link href="/register/model" className="mt-6 inline-flex h-11 items-center rounded-full bg-ink px-6 text-sm font-semibold text-white">Register as a model</Link>
-        </div>
-      </section>
+      </section>}
+      {model && <section className="mx-auto max-w-[1240px] px-5 pt-12">
+        <h2 className="text-3xl">Your profile</h2>
+        <p className="my-4">Keep your photos and experience up to date so brands can review your applications.</p>
+        <Link href="/model/dashboard" className="font-semibold text-studio">Go to dashboard →</Link>
+      </section>}
     </>
   );
 }

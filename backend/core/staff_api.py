@@ -1,4 +1,4 @@
-"""Staff REST API (two-factor verified staff, granular permissions). The Django staff portal
+"""Staff REST API (active staff, granular permissions). The Django staff portal
 uses the same service functions, so behaviour and audit trails are identical."""
 from django.shortcuts import get_object_or_404
 from django.utils.dateparse import parse_date, parse_datetime
@@ -28,9 +28,9 @@ class DashboardView(APIView):
     permission_classes = [IsStaffVerified]
 
     def get(self, request):
-        from core.staff_site import dashboard_counts
+        from core.workspace import dashboard_counts
 
-        return Response(dashboard_counts(request.user))
+        return Response(dashboard_counts(request))
 
 
 class EnquiryListView(APIView):
@@ -44,6 +44,9 @@ class EnquiryListView(APIView):
             qs = PortfolioEnquiry.objects.select_related("model", "assigned_to")
         else:
             qs = CampaignEnquiry.objects.select_related("organization", "assigned_to")
+        meta = qs.model._meta
+        if not any(request.user.has_perm(f"{meta.app_label}.{action}_{meta.model_name}") for action in ("view", "change")):
+            return Response({"detail": "Enquiry access required."}, status=403)
         if status:
             qs = qs.filter(status=status)
         if mine:
@@ -63,6 +66,9 @@ class EnquiryUpdateView(APIView):
     permission_classes = [IsStaffVerified]
 
     def patch(self, request, reference):
+        model = PortfolioEnquiry if reference.startswith("PS-") else CampaignEnquiry
+        if not request.user.has_perm(f"{model._meta.app_label}.change_{model._meta.model_name}"):
+            return Response({"detail": "Enquiry editing access required."}, status=403)
         e = _parent(reference)
         d = request.data
         if "assigned_to" in d:

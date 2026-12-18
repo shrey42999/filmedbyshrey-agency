@@ -31,7 +31,7 @@ class SiteConfigView(APIView):
                 "office_city": s.office_city,
                 "hero_image": s.hero_image.url if s.hero_image else None,
                 "hero_image_alt": s.hero_image_alt,
-                "guest_access": s.guest_access,
+                "guest_access": "login",
                 "price_visibility": s.price_visibility,
                 "min_model_age": s.min_model_age,
                 "featured_policy_text": s.featured_policy_text,

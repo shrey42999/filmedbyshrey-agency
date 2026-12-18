@@ -1,0 +1,30 @@
+{% extends "admin/base_site.html" %}
+{% load admin_urls admin_modify static %}
+{% block extrahead %}<script src="{% url 'admin:jsi18n' %}"></script>{{ media }}{% endblock %}
+{% block extrastyle %}<link rel="stylesheet" href="{% static 'admin/css/forms.css' %}">{% endblock %}
+{% block bodyclass %}record-form app-{{ opts.app_label }} model-{{ opts.model_name }} change-form{% endblock %}
+{% block content_title %}{% endblock %}
+{% block content %}
+<div id="content-main">
+<div class="heading"><h1>{% if add %}New {{ opts.verbose_name }}{% else %}{{ original|truncatechars:70 }}{% endif %}</h1>
+{% if change and not is_popup %}<ul class="object-tools">{% block object-tools-items %}{% change_form_object_tools %}{% endblock %}</ul>{% endif %}</div>
+<form method="post" enctype="multipart/form-data" action="{{ form_url }}" id="{{ opts.model_name }}_form" novalidate>{% csrf_token %}
+{% block form_top %}{% endblock %}
+{% if is_popup %}<input type="hidden" name="{{ is_popup_var }}" value="1">{% endif %}
+{% if to_field %}<input type="hidden" name="{{ to_field_var }}" value="{{ to_field }}">{% endif %}
+{% if errors %}<p class="errornote">Review the highlighted fields before saving.</p>{{ adminform.form.non_field_errors }}{% endif %}
+<nav class="jump" aria-label="Record sections">
+{% for fieldset in adminform %}{% if fieldset.name %}<a href="#part-{{ forloop.counter }}">{{ fieldset.name|cut:" (only the approved count is client-facing)" }}</a>{% endif %}{% endfor %}
+{% for inline in inline_admin_formsets %}<a href="#{{ inline.formset.prefix }}-group">{{ inline.opts.verbose_name_plural|capfirst|truncatechars:32 }}</a>{% endfor %}
+</nav>
+{% block field_sets %}{% for fieldset in adminform %}<div class="panel cardform" id="part-{{ forloop.counter }}">
+{% include "admin/includes/fieldset.html" with heading_level=2 prefix="fieldset" id_prefix=0 id_suffix=forloop.counter0 %}
+</div>{% endfor %}{% endblock %}
+{% block after_field_sets %}{% endblock %}
+{% block inline_field_sets %}{% for inline_admin_formset in inline_admin_formsets %}{% include inline_admin_formset.opts.template %}{% endfor %}{% endblock %}
+{% block after_related_objects %}{% endblock %}
+{% block submit_buttons_bottom %}{% submit_row %}{% endblock %}
+<script id="django-admin-form-add-constants" src="{% static 'admin/js/change_form.js' %}" {% if add %}data-model-name="{{ opts.model_name }}"{% endif %} async></script>
+{% prepopulated_fields_js %}
+</form></div>
+{% endblock %}

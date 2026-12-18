@@ -52,7 +52,7 @@ class UserAdmin(StaffManageMixin, BaseUserAdmin):
     list_filter = ("role", "is_staff", "is_active", "groups")
     search_fields = ("email", "phone")
     add_form = StaffCreationForm
-    add_fieldsets = ((None, {"fields": ("email", "phone", "role", "password1"), "description": "Create staff accounts here. Staff will set up two-factor authentication on first sign-in."}),)
+    add_fieldsets = ((None, {"fields": ("email", "phone", "role", "password1"), "description": "Create staff accounts here. Assign a permission group after saving."}),)
     fieldsets = (
         (None, {"fields": ("email", "phone", "role", "password")}),
         ("Status", {"fields": ("is_active", "email_verified", "phone_verified", "consent_at", "deletion_requested_at", "last_login", "date_joined")}),

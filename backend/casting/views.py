@@ -12,6 +12,7 @@ from rest_framework.views import APIView
 
 from casting import services
 from casting.models import Booking, CampaignEnquiry, Contract, EnquiryModel, Quote, Shortlist
+from casting.tasks import queue_enquiry_alert
 from catalog.models import Language, Location, WorkCategory
 from core.audit import audit
 from core.files import serve_private
@@ -218,6 +219,7 @@ class ClientEnquiriesView(APIView):
             pf.save()
         audit(request.user, "campaign_enquiry:create", e, changes={"models": list(visible)}, request=request)
         notify_agency("New brand enquiry", f"{org.name}: {e.title} ({e.reference}), {len(visible)} model(s) selected.", f"/staff/casting/campaignenquiry/{e.pk}/change/")
+        queue_enquiry_alert(e.pk)
         ack = SiteSettings.get().enquiry_ack_text
         notify(request.user, "enquiry_ack", f"Enquiry received ({e.reference})", ack, f"/brand/enquiries/{e.reference}")
         payload = client_enquiry_payload(e, detail=True)

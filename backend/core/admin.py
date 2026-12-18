@@ -2,8 +2,6 @@ import csv
 
 from django.contrib import admin, messages
 from django.http import HttpResponse
-from django_otp.plugins.otp_totp.admin import TOTPDeviceAdmin
-from django_otp.plugins.otp_totp.models import TOTPDevice
 
 from core.audit import audit
 from core.models import AuditLog, ContactMessage, Notification, Report, SiteSettings
@@ -15,7 +13,7 @@ from core.staff_site import staff_site
 class SiteSettingsAdmin(admin.ModelAdmin):
     fieldsets = (
         ("Agency", {"fields": ("agency_name", "tagline", "photography_partner", ("support_email", "support_phone", "whatsapp_number"), "office_city", "hero_image", "hero_image_alt")}),
-        ("Directory & privacy policies", {"fields": ("guest_access", "display_name_mode", "price_visibility", "agency_markup_percent", "appearance_filter_enabled")}),
+        ("Directory & privacy policies", {"fields": ("display_name_mode", "price_visibility", "agency_markup_percent", "appearance_filter_enabled")}),
         ("Model onboarding", {"fields": ("min_model_age", ("min_photos_to_publish", "max_photos", "max_photo_mb"))}),
         ("Featured policy", {"fields": ("featured_default_validity_days", "featured_policy_text")}),
         ("Messages", {"fields": ("enquiry_ack_text", "portfolio_ack_text")}),
@@ -115,24 +113,3 @@ class NotificationAdmin(admin.ModelAdmin):
 
     def has_add_permission(self, request):
         return False
-
-
-class StaffTOTPDeviceAdmin(TOTPDeviceAdmin):
-    def has_module_permission(self, request):
-        return has_perm(request.user, "staff_manage")
-
-    def has_view_permission(self, request, obj=None):
-        return has_perm(request.user, "staff_manage")
-
-    def has_change_permission(self, request, obj=None):
-        return False
-
-    def has_add_permission(self, request):
-        return False
-
-    def has_delete_permission(self, request, obj=None):
-        # Deleting a device makes that staff member re-enrol at next sign-in (lost phone).
-        return has_perm(request.user, "staff_manage")
-
-
-staff_site.register(TOTPDevice, StaffTOTPDeviceAdmin)

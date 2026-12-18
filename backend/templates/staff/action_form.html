@@ -1,12 +1,17 @@
 {% extends "admin/base_site.html" %}
-{% block breadcrumbs %}<div class="breadcrumbs"><a href="{% url 'admin:index' %}">Home</a> › <a href="{{ back_url }}">{{ obj }}</a> › {{ title }}</div>{% endblock %}
 {% block content %}
-<div style="max-width:720px">
-  {% if intro %}<p>{{ intro|linebreaksbr }}</p>{% endif %}
-  {% if details %}<table style="width:100%;margin-bottom:16px">{% for k, v in details %}<tr><th style="width:35%">{{ k }}</th><td>{{ v|linebreaksbr }}</td></tr>{% endfor %}</table>{% endif %}
-  <form method="post" enctype="multipart/form-data">{% csrf_token %}
-    {{ form.as_p }}
-    <div class="submit-row"><input type="submit" class="default" value="{{ submit_label|default:'Save' }}"> <a href="{{ back_url }}" class="button cancel-link">Cancel</a></div>
-  </form>
-</div>
-{% endblock %}
+<section class="panel action-card">
+<a href="{{ back_url }}">← {{ obj }}</a>
+{% if intro %}<p>{{ intro|linebreaksbr }}</p>{% endif %}
+{% if details %}<dl>{% for k,v in details %}<div><dt>{{ k }}</dt><dd>{{ v|linebreaksbr }}</dd></div>{% endfor %}</dl>{% endif %}
+{% if form.approve_pending_media %}
+<h2>Intro video</h2>
+{% if obj.intro_video.state == "pending" or obj.intro_video.state == "approved" %}
+<video controls playsinline preload="metadata" style="width:100%;max-height:420px;background:#111" src="/api/v1/intro/{{ obj.intro_video.pk }}"></video>
+{% else %}<p>{{ obj.intro_video.get_state_display|default:"Missing" }}</p>{% endif %}
+<div class="photos">
+{% for photo in obj.media.all %}<a href="{% url 'admin:staff_file' 'media' photo.pk %}" target="_blank" rel="noopener"><img src="{% url 'admin:staff_file' 'media' photo.pk %}" alt="{{ photo.get_kind_display }}">{{ photo.get_moderation_state_display }}</a>{% endfor %}
+</div>{% endif %}
+<form method="post" enctype="multipart/form-data">{% csrf_token %}{{ form.as_p }}
+<div class="submit-row"><input type="submit" class="default" value="{{ submit_label|default:'Save' }}"> <a href="{{ back_url }}" class="button">Cancel</a></div></form>
+</section>{% endblock %}

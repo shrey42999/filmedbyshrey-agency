@@ -1,13 +1,14 @@
+"use client";
 import Link from "next/link";
-import { serverGet } from "@/lib/api";
+import { useApi } from "@/lib/session";
+import { Spinner } from "@/components/ui";
 import { PackageGrid, Package } from "@/components/Packages";
 import { inr } from "@/lib/format";
 
-export const revalidate = 60;
-export const metadata = { title: "Portfolio shoot packages", description: "Professional model portfolio shoots by Filmed by Shrey. Packages from ₹3,000." };
-
-export default async function Packages() {
-  const data = await serverGet<{ results: Package[]; featured_policy_text: string }>("/packages");
+export default function Packages() {
+  const { data, loading, error } = useApi<{ results: Package[]; featured_policy_text: string }>("/packages");
+  if (loading) return <Spinner />;
+  if (error) return <p role="alert" className="p-8">Could not load packages. Please refresh.</p>;
   const pkgs = data?.results || [];
   const images = pkgs.flatMap((p) => p.images).slice(0, 4);
   return (

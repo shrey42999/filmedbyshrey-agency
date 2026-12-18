@@ -16,7 +16,6 @@ export default async function About() {
         <p>Our portfolio photography partner is <strong>{site?.photography_partner || "Filmed by Shrey"}</strong>. Models who complete an approved portfolio shoot can become eligible for a Featured profile.</p>
       </div>
       <div className="mt-10 flex flex-wrap gap-3">
-        <Link href="/talent" className="inline-flex h-11 items-center rounded-full bg-studio px-6 text-sm font-semibold text-white">Find models</Link>
         <Link href="/contact" className="inline-flex h-11 items-center rounded-full border border-ink/20 px-6 text-sm font-semibold">Contact us</Link>
       </div>
     </div>

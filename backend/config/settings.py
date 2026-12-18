@@ -39,8 +39,6 @@ INSTALLED_APPS = [
     "django.contrib.humanize",
     "rest_framework",
     "django_filters",
-    "django_otp",
-    "django_otp.plugins.otp_totp",
     "core",
     "accounts",
     "catalog",
@@ -56,7 +54,6 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
-    "django_otp.middleware.OTPMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "core.middleware.NoIndexPrivateMiddleware",
@@ -177,6 +174,13 @@ EMAIL_USE_TLS = env_bool("EMAIL_USE_TLS", True)
 DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", "no-reply@localhost")
 AGENCY_NOTIFY_EMAILS = env_list("AGENCY_NOTIFY_EMAILS", "")
 
+# Private agency alerts, independent of the public contact number.
+WHATSAPP_PHONE_ID = env("WHATSAPP_PHONE_ID", "").strip()
+WHATSAPP_ACCESS_TOKEN = env("WHATSAPP_ACCESS_TOKEN", "").strip()
+WHATSAPP_ALERT_TO = env("WHATSAPP_ALERT_TO", "").strip().lstrip("+")
+WHATSAPP_ALERT_MODE = env("WHATSAPP_ALERT_MODE", "off")
+WHATSAPP_TEMPLATE = env("WHATSAPP_TEMPLATE", "agency_booking_enquiry")
+
 # Security
 SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SAMESITE = "Lax"
@@ -192,9 +196,6 @@ SECURE_REFERRER_POLICY = "same-origin"
 if SECURE_COOKIES:
     SECURE_HSTS_SECONDS = 60 * 60 * 24 * 30
 
-# Staff must use TOTP two-factor authentication to enter the staff portal.
-STAFF_MFA_REQUIRED = env_bool("STAFF_MFA_REQUIRED", True)
-OTP_TOTP_ISSUER = env("OTP_TOTP_ISSUER", "Agency Staff Portal")
 
 REQUIRE_EMAIL_VERIFICATION = env_bool("REQUIRE_EMAIL_VERIFICATION", False)
 

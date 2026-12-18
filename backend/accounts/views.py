@@ -174,7 +174,7 @@ class LoginView(APIView):
         if user is None or not user.is_active:
             return Response({"detail": "Incorrect email/phone or password."}, status=400)
         if user.is_staff:
-            # Staff sign in through the staff portal, which enforces two-factor authentication.
+            # Staff sign in through the staff portal.
             return Response({"detail": "Staff accounts sign in at /staff/.", "staff_portal": "/staff/"}, status=400)
         login(request, user)
         return Response(me_payload(user))

@@ -5,6 +5,7 @@ export const metadata = { title: "How it works" };
 const BRAND = [
   ["Create a brand account", "Register your company. Full profiles and enquiries are available to signed-in brands."],
   ["Search and shortlist", "Filter by work city, language, category, age, height and minimum Instagram followers."],
+  ["Post a gig", "Share a brief, budget, shoot date and application deadline. Review approved applicants in My gigs."],
   ["Send an enquiry", "Add dates, location, usage, logistics and budget. You can include several models or none — we'll recommend talent."],
   ["We check availability", "Our casting team contacts models privately, confirms consent and negotiates."],
   ["Accept a quotation", "Quotes appear in your account with line items. Accept or decline online."],
@@ -14,8 +15,9 @@ const BRAND = [
 const MODEL = [
   ["Register for free", "Sign up with your email and mobile. Model registration is for adults (18+)."],
   ["Build your profile", "Add your cities, languages, categories, experience, private rate and follower count."],
-  ["Upload photos", "At least three photos: a headshot, a full-length shot and another look."],
+  ["Add photos and an introduction", "Upload three photos and one required intro video of up to 60 seconds."],
   ["Submit for review", "Our team checks your details and photos before your profile goes live."],
+  ["Find gigs", "Review requirements and apply. Brands can see your application once your profile is live."],
   ["Get booked through us", "When a brand is interested, we contact you privately with the details and ask for your consent."],
 ];
 

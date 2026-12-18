@@ -1,9 +1,12 @@
 """Automated checks for the SRS acceptance criteria (section 15) and privacy rules (section 9)."""
 import io
+import json
 import shutil
 import tempfile
 from datetime import date, timedelta
+from unittest.mock import patch
 
+import httpx
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 from django.utils import timezone
@@ -33,7 +36,7 @@ def jpeg_bytes(w=900, h=1200, with_gps=True):
     return buf.getvalue()
 
 
-@override_settings(MEDIA_ROOT=TMP, PRIVATE_MEDIA_ROOT=f"{TMP}/private", PUBLIC_MEDIA_ROOT=f"{TMP}/public", STAFF_MFA_REQUIRED=False,
+@override_settings(MEDIA_ROOT=TMP, PRIVATE_MEDIA_ROOT=f"{TMP}/private", PUBLIC_MEDIA_ROOT=f"{TMP}/public",
                    REST_FRAMEWORK={**__import__("django.conf").conf.settings.REST_FRAMEWORK, "DEFAULT_THROTTLE_CLASSES": []})
 class AgencyFlowTests(TestCase):
     @classmethod
@@ -85,6 +88,10 @@ class AgencyFlowTests(TestCase):
         for i in range(3):
             r = c.post("/api/v1/model/me/media", {"file": SimpleUploadedFile(f"me{i}.jpg", jpeg_bytes(), "image/jpeg"), "consent": "true"}, format="multipart")
             self.assertEqual(r.status_code, 201, r.content)
+
+        from talent.models import IntroVideo
+        IntroVideo.objects.create(model=ModelProfile.objects.get(user=r.wsgi_request.user),
+                                  file="intro/test.mp4", state="pending")
 
     def approved_model(self, email, phone, followers, **kw):
         c = self.register_model(email, phone)
@@ -209,6 +216,54 @@ class AgencyFlowTests(TestCase):
         payload2 = {**payload, "model_ids": []}
         self.assertEqual(brand.post("/api/v1/client/enquiries", payload2, format="json").status_code, 201)
 
+    @override_settings(WHATSAPP_ALERT_MODE="template", WHATSAPP_PHONE_ID="123456",
+                       WHATSAPP_ACCESS_TOKEN="test-only", WHATSAPP_ALERT_TO="12025550123",
+                       WHATSAPP_TEMPLATE="agency_booking_enquiry", SITE_URL="https://agency.example")
+    def test_booking_alert_after_commit(self):
+        from casting.tasks import send_enquiry_alert
+
+        model, _ = self.approved_model("model@example.com", "9811111111", 100000)
+        brand = self.brand()
+        payload = {"model_ids": [model.public_id], "title": "Campaign", "project_type": "print",
+                   "brief": "Private details", "dates_tbd": True, "duration_tbd": True, "state": self.ka.pk,
+                   "number_of_models": 1, "budget_type": "quote", "consent": True}
+        with patch.object(send_enquiry_alert, "delay") as queue:
+            with self.captureOnCommitCallbacks(execute=True):
+                result = brand.post("/api/v1/client/enquiries", payload, format="json")
+                self.assertEqual(result.status_code, 201, result.content)
+                queue.assert_not_called()
+            enquiry = CampaignEnquiry.objects.get(reference=result.json()["reference"])
+            queue.assert_called_once_with(str(enquiry.pk))
+            queue.reset_mock()
+            with self.captureOnCommitCallbacks(execute=True):
+                response = brand.post("/api/v1/client/enquiries", {**payload, "consent": False}, format="json")
+                self.assertEqual(response.status_code, 400)
+            queue.assert_not_called()
+            with self.assertLogs("django.test", level="ERROR"), self.captureOnCommitCallbacks(execute=True):
+                queue.side_effect = ConnectionError("broker down")
+                response = brand.post("/api/v1/client/enquiries", {**payload, "model_ids": []}, format="json")
+                self.assertEqual(response.status_code, 201)
+            self.assertTrue(CampaignEnquiry.objects.filter(reference=response.json()["reference"]).exists())
+
+        def mock_meta(request):
+            self.assertTrue(request.url.path.endswith("/123456/messages"))
+            body = json.loads(request.content)
+            self.assertEqual(body["to"], "12025550123")
+            self.assertEqual(body["template"]["name"], "agency_booking_enquiry")
+            params = body["template"]["components"][0]["parameters"]
+            self.assertEqual([param["text"] for param in params], [
+                enquiry.reference, "Acme Brand", model.public_id,
+                f"https://agency.example/staff/casting/campaignenquiry/{enquiry.pk}/change/",
+            ])
+            return httpx.Response(200, json={"messaging_product": "whatsapp",
+                "contacts": [{"input": body["to"], "wa_id": body["to"]}],
+                "messages": [{"id": "wamid.mock", "message_status": "accepted"}]})
+
+        transport = httpx.MockTransport(mock_meta)
+        with patch("casting.tasks.httpx.Client", return_value=httpx.Client(transport=transport)) as client:
+            send_enquiry_alert(str(enquiry.pk))
+            client.assert_called_once()
+
     def test_private_data_never_exposed_to_clients_or_guests(self):
         p, _ = self.approved_model("model-private@example.com", "9812345678", 125000)
         StaffNote.objects.create(target=p, author=self.staff, body="STAFF-ONLY-NOTE")
@@ -224,11 +279,7 @@ class AgencyFlowTests(TestCase):
         # Search by private fields finds nothing
         for q in ("secret_insta_handle", "Legal", "9812345678", "model-private"):
             self.assertEqual(brand.get(f"/api/v1/talent?q={q}").json()["count"], 0)
-        # Guest preview mode hides detail fields
-        g = guest.get(f"/api/v1/talent/{p.public_id}").json()
-        self.assertTrue(g["preview"])
-        self.assertNotIn("age", g)
-        self.assertNotIn("gallery", g)
+        self.assertEqual(guest.get(f"/api/v1/talent/{p.public_id}").status_code, 403)
         # Private media endpoints are not reachable by other users
         m = p.media.first()
         self.assertEqual(brand.get(f"/api/v1/model/me/media/{m.id}/preview").status_code, 404)
@@ -245,8 +296,8 @@ class AgencyFlowTests(TestCase):
         s = SiteSettings.get()
         s.guest_access = "login"
         s.save()
-        self.assertEqual(APIClient().get("/api/v1/talent").status_code, 401)
-        self.assertEqual(APIClient().get(f"/api/v1/talent/{p.public_id}").status_code, 401)
+        self.assertEqual(APIClient().get("/api/v1/talent").status_code, 403)
+        self.assertEqual(APIClient().get(f"/api/v1/talent/{p.public_id}").status_code, 403)
 
     def test_cross_tenant_isolation(self):
         a, mc = self.approved_model("a@example.com", "9811111111", 100000)
@@ -280,12 +331,12 @@ class AgencyFlowTests(TestCase):
         self.assertEqual(mc.get(f"/api/v1/contracts/{ct.id}/download").status_code, 404)
 
     def test_packages_and_price_snapshot(self):
-        r = APIClient().get("/api/v1/packages").json()["results"]
+        c = self.register_model()
+        r = c.get("/api/v1/packages").json()["results"]
         self.assertEqual([p["price_paise"] for p in r], [300000, 400000, 500000, 600000])
         self.assertEqual([(p["edited_photos"], p["reels"]) for p in r], [(10, 0), (10, 1), (15, 1), (20, 1)])
         self.assertEqual([p["makeup"] for p in r], ["not_included", "not_included", "included", "included"])
         self.assertEqual([p["dress_jewellery"] for p in r], [False, False, False, True])
-        c = self.register_model()
         pkg = PortfolioPackage.objects.get(slug="makeup-reel")
         r = c.post("/api/v1/model/portfolio-enquiries", {"package": pkg.pk, "city": self.blr.pk, "theme": "fashion"}, format="json")
         self.assertEqual(r.status_code, 201, r.content)
@@ -329,7 +380,7 @@ class AgencyFlowTests(TestCase):
         # Expired badge disappears from display and ranking
         ModelBadge.objects.filter(model=p, badge_type="featured").update(expires_at=timezone.now() - timedelta(minutes=1))
         self.assertFalse(brand.get(f"/api/v1/talent/{p.public_id}").json()["featured"])
-        self.assertEqual(APIClient().get("/api/v1/talent/featured").json()["results"], [])
+        self.assertEqual(brand.get("/api/v1/talent/featured").json()["results"], [])
 
     def test_quote_booking_payment_contract_lifecycle(self):
         a, mc = self.approved_model("a@example.com", "9811111111", 100000)
@@ -385,10 +436,20 @@ class AgencyFlowTests(TestCase):
         r = self.staffc.patch(f"/api/v1/staff/enquiries/{ref}", {"status": "completed"}, format="json")
         self.assertEqual(r.status_code, 400)
 
-    def test_staff_mfa_required_for_staff_api(self):
-        with self.settings(STAFF_MFA_REQUIRED=True):
-            self.assertEqual(self.staffc.get("/api/v1/staff/enquiries").status_code, 403)
-        # Staff can't use the public login (must use the 2FA staff portal)
+    def test_staff_password_sign_in(self):
+        c = APIClient()
+        self.assertEqual(c.get("/staff/").status_code, 302)
+        self.assertEqual(c.get("/api/v1/staff/enquiries").status_code, 403)
+        credentials = {"email": "owner@example.com", "password": "Sup3r-secret-pw"}
+        r = c.post("/staff/login/?next=https://example.org/", credentials)
+        self.assertRedirects(r, "/staff/")
+        self.assertEqual(c.get("/api/v1/staff/enquiries").status_code, 200)
+        c.post("/staff/logout/")
+        self.assertEqual(c.get("/staff/").status_code, 302)
+        self.brand()
+        c.post("/staff/login/", {"email": "brand@example.com", "password": "Brand-pass-123!"})
+        self.assertEqual(c.get("/staff/").status_code, 302)
+        # Staff can't use the public login
         r = APIClient().post("/api/v1/auth/login", {"email": "owner@example.com", "password": "Sup3r-secret-pw"}, format="json")
         self.assertEqual(r.status_code, 400)
 
@@ -411,10 +472,33 @@ class AgencyFlowTests(TestCase):
         self.complete_profile(c, dob=date.today().replace(year=date.today().year - 16))
         self.assertEqual(c.post("/api/v1/model/me/submit").status_code, 400)
 
+    def test_staff_workspace_permissions(self):
+        from django.contrib.auth.models import Permission
+
+        reviewer = User.objects.create_user("reviewer@example.com", is_staff=True, role=User.ROLE_STAFF)
+        reviewer.user_permissions.add(Permission.objects.get(content_type__app_label="talent", codename="view_modelprofile"))
+        model, _ = self.approved_model("preview@example.com", "9811111111", 100000)
+        client = APIClient()
+        client.force_login(reviewer)
+        page = client.get("/staff/")
+        self.assertContains(page, "/staff/talent/modelprofile/")
+        self.assertNotContains(page, "/staff/casting/payment/")
+        self.assertNotContains(page, "/staff/accounts/user/")
+        self.assertEqual(client.get("/staff/casting/payment/").status_code, 403)
+        self.assertEqual(client.get("/api/v1/staff/enquiries").status_code, 403)
+        self.assertEqual(client.patch("/api/v1/staff/enquiries/CE-123456", {}).status_code, 403)
+        hits = client.get("/staff/search/", {"q": model.public_id}).json()["results"]
+        self.assertEqual([hit["url"] for hit in hits], [f"/staff/talent/modelprofile/{model.pk}/change/"])
+
     def test_staff_portal_dashboard_renders(self):
         r = self.staffc.get("/staff/")
         self.assertEqual(r.status_code, 200)
         self.assertContains(r, "Profiles pending review")
+        self.assertContains(r, "Agency overview")
+        for item in r.context["queue"] + r.context["cards"]:
+            result = self.staffc.get(item["url"])
+            self.assertEqual(result.status_code, 200, item["url"])
+            self.assertEqual(result.context["cl"].result_count, item["count"], item["label"])
         for url in ("/staff/talent/modelprofile/", "/staff/casting/campaignenquiry/", "/staff/portfolio/portfolioenquiry/", "/staff/casting/quote/",
                     "/staff/casting/booking/", "/staff/casting/payment/", "/staff/casting/contract/", "/staff/portfolio/portfoliopackage/",
                     "/staff/core/auditlog/", "/staff/talent/profilemedia/", "/staff/core/sitesettings/", "/staff/accounts/user/"):
@@ -423,3 +507,89 @@ class AgencyFlowTests(TestCase):
         for suffix in ("change/", "review/", "badge/", "followers/", "visibility/"):
             self.assertEqual(self.staffc.get(f"/staff/talent/modelprofile/{p.pk}/{suffix}").status_code, 200, suffix)
 
+
+    def test_gig_roles_and_applications(self):
+        brand = self.brand()
+        other = self.brand("Other", "other@example.com")
+        profile, model = self.approved_model("applicant@example.com", "9812345678", 500)
+        for user in (model, APIClient()):
+            for path in ("talent", "talent/featured", f"talent/{profile.public_id}", "client/gigs"):
+                self.assertEqual(user.get("/api/v1/" + path).status_code, 403)
+        for path in ("packages", "packages/test", "model/gigs"):
+            self.assertEqual(brand.get("/api/v1/" + path).status_code, 403)
+        self.assertEqual(brand.post("/api/v1/model/portfolio-enquiries", {}).status_code, 403)
+        url = "/api/v1/client/gigs"
+        board = "/api/v1/model/gigs"
+        today = timezone.localdate()
+        payload = dict(title="Lookbook", city="Bengaluru", requirements="Two outdoor looks", budget="₹5000",
+                       deadline=today, shoot_date=today + timedelta(days=2))
+        self.assertEqual(model.post(url, payload).status_code, 403)
+        self.assertEqual(brand.post(url, dict(payload, deadline=today-timedelta(days=1))).status_code, 400)
+        self.assertEqual(brand.post(url, dict(payload, requirements="Call 9876543210")).status_code, 400)
+        result = brand.post(url, payload)
+        self.assertEqual(result.status_code, 201, result.content)
+        pk = result.json()["id"]
+        apply = f"{board}/{pk}/apply"
+        close = f"{url}/{pk}/close"
+        self.assertEqual(other.get(url).json(), [])
+        self.assertEqual(other.post(close).status_code, 404)
+        self.assertFalse(model.get(board).json()[0]["applied"])
+        self.assertEqual(brand.post(apply).status_code, 403)
+        self.assertEqual(model.post(apply).status_code, 201)
+        self.assertEqual(model.post(apply).status_code, 200)
+        self.assertEqual(brand.get(url).json()[0]["applicants"], [profile.public_id])
+        self.assertTrue(model.get(board).json()[0]["applied"])
+        self.assertEqual(brand.post(close).status_code, 200)
+        self.assertFalse(model.get(board).json()[0]["is_open"])
+        self.assertEqual(model.post(apply).status_code, 409)
+
+    def test_intro_lifecycle(self):
+        import subprocess
+        from pathlib import Path
+        from talent.models import IntroVideo
+        from talent.video import inspect
+
+        def clip(seconds, size="160x120", ext="mp4"):
+            with tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / f"test.{ext}"
+                subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"color=s={size}:r=2",
+                                "-f", "lavfi", "-i", "sine=frequency=220", "-t", str(seconds), "-c:v", "libx264",
+                                "-threads", "1", "-c:a", "aac", str(path)], check=True)
+                return SimpleUploadedFile(path.name, path.read_bytes(), "video/mp4")
+
+        def upload(file):
+            with self.captureOnCommitCallbacks(execute=True):
+                return model.post("/api/v1/model/me/intro", {"file": file, "consent": "true"}, format="multipart")
+
+        model = self.register_model()
+        brand = self.brand()
+        self.complete_profile(model)
+        IntroVideo.objects.all().delete()
+        self.assertEqual(model.post("/api/v1/model/me/submit").status_code, 400)
+        self.assertEqual(upload(SimpleUploadedFile("bad.mp4", b"fake")).status_code, 400)
+        self.assertEqual(upload(clip(61)).status_code, 400)
+        self.assertEqual(upload([clip(1), clip(1)]).status_code, 400)
+        self.assertEqual(upload(clip(60)).status_code, 202)
+        old = IntroVideo.objects.get()
+        self.assertEqual(old.state, "pending")
+        self.assertEqual(upload(clip(2, "1080x1920", "mov")).status_code, 202)
+        video = IntroVideo.objects.get()
+        self.assertNotEqual(video.pk, old.pk)
+        self.assertFalse(old.file.storage.exists(old.file.name))
+        self.assertEqual(video.state, "pending")
+        track = inspect(video.file.path)
+        self.assertEqual((track["width"], track["height"]), (720, 1280))
+        url = model.get("/api/v1/model/me").json()["intro"]["url"]
+        self.assertEqual(brand.get(url).status_code, 404)
+        self.assertEqual(APIClient().get(url).status_code, 404)
+        self.assertEqual(self.staffc.get(url).status_code, 200)
+        self.assertEqual(model.post("/api/v1/model/me/submit").status_code, 200)
+        ts.review_profile(video.model, "approved", self.staff, approve_pending_media=True)
+        self.assertEqual(model.delete("/api/v1/model/me/intro").status_code, 409)
+        self.assertEqual(brand.get(f"/api/v1/talent/{video.model.public_id}").json()["intro_url"], url)
+        result = brand.get(url, HTTP_RANGE="bytes=0-15")
+        self.assertEqual(result.status_code, 206)
+        self.assertEqual(len(b"".join(result.streaming_content)), 16)
+        self.assertEqual(brand.get(url, HTTP_RANGE="bytes=999999999-").status_code, 416)
+        ts.set_visibility(video.model, "hidden", self.staff, reason="test")
+        self.assertEqual(brand.get(url).status_code, 404)

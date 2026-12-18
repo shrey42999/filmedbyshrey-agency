@@ -19,6 +19,7 @@ export default function Dashboard() {
     ["Private rate", p.session_rate != null],
     ["Instagram reach", p.instagram.followers_reported != null],
     [`${p.min_photos}+ photos`, p.media.filter((m) => m.moderation_state !== "rejected").length >= p.min_photos],
+    ["Intro video", !!p.intro?.url],
     ["Publishing consent", p.publish_consent],
   ] as [string, boolean][];
   const pct = Math.round((checks.filter((c) => c[1]).length / checks.length) * 100);
@@ -32,7 +33,7 @@ export default function Dashboard() {
           <p className="text-sm text-muted">Model ID {p.public_id}</p>
           <h1 className="mt-1 text-[38px]">Hi{p.display_name ? `, ${p.display_name}` : ""}</h1>
         </div>
-        {p.is_live && <LinkButton href={`/talent/${p.public_id}`} variant="outline">View live profile</LinkButton>}
+        <div className="flex flex-wrap gap-2"><LinkButton href="/model/gigs">Find gigs</LinkButton><LinkButton href="/model/preview" variant="outline">Preview profile</LinkButton></div>
       </div>
 
       <Card className="mt-6">
@@ -44,10 +45,13 @@ export default function Dashboard() {
         <p className="mt-3 text-[15.5px]">{STATUS_HELP[p.status]}</p>
         {p.review_message && ["changes_requested", "rejected"].includes(p.status) && <div className="mt-4"><Alert tone="warn"><strong>Note from the agency:</strong> {p.review_message}</Alert></div>}
         {p.pending_changes.length > 0 && <div className="mt-4"><Alert>Your recent edits ({p.pending_changes.join(", ").replace(/_/g, " ")}) are waiting for agency review. Your live profile shows the previous version until then.</Alert></div>}
+        {!p.intro?.url && <div className="mt-4"><Alert tone="warn">
+          {p.intro?.state === "processing" ? "Your intro video is processing." : "One intro video of up to 60 seconds is required."} <Link className="underline" href="/model/photos">Manage intro video</Link>
+        </Alert></div>}
         {canSubmit && (
           <div className="mt-5 flex flex-wrap gap-3">
             <LinkButton href="/model/profile">Continue profile</LinkButton>
-            <LinkButton href="/model/photos" variant="outline">Manage photos</LinkButton>
+            <LinkButton href="/model/photos" variant="outline">Photos &amp; video</LinkButton>
           </div>
         )}
       </Card>

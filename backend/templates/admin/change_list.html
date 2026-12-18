@@ -1,0 +1,21 @@
+{% extends "admin/base_site.html" %}
+{% load admin_list admin_urls static %}
+{% block extrahead %}<script src="{% url 'admin:jsi18n' %}"></script>{{ media }}{% endblock %}
+{% block bodyclass %}record-list{% endblock %}
+{% block content_title %}{% endblock %}
+{% block content %}
+<div class="heading"><h1>{% firstof current_section.name opts.verbose_name_plural|capfirst %} <small>{{ cl.result_count }}</small></h1>
+{% if has_add_permission %}<ul class="object-tools">{% change_list_object_tools %}</ul>{% endif %}</div>
+<section id="changelist" class="panel">
+<div class="tools">{% search_form cl %}
+{% if cl.has_active_filters %}<a href="{{ cl.clear_all_filters_qs }}">Clear filters</a>{% endif %}
+{% if cl.has_filters %}<button type="button" id="filter-toggle" aria-expanded="false" aria-controls="filters"><svg class="ico"><use href="#i-filter"/></svg>Filters{% if cl.has_active_filters %} · On{% endif %}</button>{% endif %}</div>
+{% if cl.has_filters %}<div id="filters" hidden>{% for spec in cl.filter_specs %}{% admin_list_filter cl spec %}{% endfor %}</div>{% endif %}
+{% if cl.date_hierarchy %}{% date_hierarchy cl %}{% endif %}
+<form id="changelist-form" method="post" novalidate {% if cl.formset.is_multipart %}enctype="multipart/form-data"{% endif %}>{% csrf_token %}
+{% if cl.formset %}{{ cl.formset.management_form }}{{ cl.formset.non_form_errors }}{% endif %}
+{% if action_form and cl.show_admin_actions %}{% admin_actions %}{% endif %}
+{% if cl.result_count %}{% result_list cl %}{% else %}<p class="empty">No records found.{% if cl.query or cl.has_active_filters %} <a href="{{ request.path }}">Reset search and filters</a>{% endif %}</p>{% endif %}
+{% pagination cl %}
+</form></section>
+{% endblock %}

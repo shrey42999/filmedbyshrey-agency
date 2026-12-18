@@ -2,6 +2,7 @@ import uuid
 from datetime import date
 
 from django.conf import settings
+from django.dispatch import receiver
 from django.db import models
 from django.db.models import Exists, OuterRef, Q
 from django.utils import timezone
@@ -298,3 +299,21 @@ class ProfileReview(models.Model):
 
     class Meta:
         ordering = ["-created_at"]
+
+
+class IntroVideo(TimeStamped):
+    STATES = [(s, s.capitalize()) for s in ("processing", "pending", "approved", "rejected", "failed")]
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    model = models.OneToOneField(ModelProfile, related_name="intro_video", on_delete=models.CASCADE)
+    file = models.FileField(storage=private_storage, upload_to=RandomName("intro"), blank=True)
+    state = models.CharField(max_length=16, choices=STATES, default="processing", db_index=True)
+
+    def __str__(self):
+        return f"{self.model.public_id} intro"
+
+
+@receiver(models.signals.post_delete, sender=IntroVideo)
+def delete_intro_file(sender, instance, **kwargs):
+    if instance.file:
+        from django.db import transaction
+        transaction.on_commit(lambda: instance.file.delete(save=False), robust=True)

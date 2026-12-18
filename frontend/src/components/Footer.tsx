@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useSession } from "@/lib/session";
 
 export default function Footer() {
-  const { site } = useSession();
+  const { site, me } = useSession();
   const name = site?.agency_name || "Agency";
   return (
     <footer className="mt-24 bg-ink text-white/80">
@@ -16,16 +16,22 @@ export default function Footer() {
         <div>
           <p className="text-sm font-semibold text-white">For brands</p>
           <ul className="mt-3 space-y-2 text-sm">
-            <li><Link href="/talent" className="hover:text-white">Find models</Link></li>
+            {me?.role === "client" && <>
+              <li><Link href="/talent" className="hover:text-white">Find models</Link></li>
+              <li><Link href="/brand/gigs" className="hover:text-white">My gigs</Link></li>
+            </>}
             <li><Link href="/how-it-works" className="hover:text-white">How booking works</Link></li>
-            <li><Link href="/register/brand" className="hover:text-white">Create a brand account</Link></li>
+            {!me?.authenticated && <li><Link href="/register/brand" className="hover:text-white">Create a brand account</Link></li>}
           </ul>
         </div>
         <div>
           <p className="text-sm font-semibold text-white">For models</p>
           <ul className="mt-3 space-y-2 text-sm">
-            <li><Link href="/register/model" className="hover:text-white">Register as a model</Link></li>
-            <li><Link href="/packages" className="hover:text-white">Portfolio shoot packages</Link></li>
+            {!me?.authenticated && <li><Link href="/register/model" className="hover:text-white">Register as a model</Link></li>}
+            {me?.role === "model" && <>
+              <li><Link href="/packages" className="hover:text-white">Portfolio shoot packages</Link></li>
+              <li><Link href="/model/gigs" className="hover:text-white">Find gigs</Link></li>
+            </>}
             <li><Link href="/faq" className="hover:text-white">FAQ</Link></li>
           </ul>
         </div>

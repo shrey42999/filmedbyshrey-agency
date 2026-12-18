@@ -2,7 +2,7 @@ from django.contrib import admin, messages
 from django.urls import reverse
 from django.utils.html import format_html, format_html_join
 
-from core.admin_utils import AttachmentInline, CommunicationInline, StaffNoteInline, StampInlineAuthorMixin, TransitionAdminMixin, money
+from core.admin_utils import AttachmentInline, EnquiryFilter, CommunicationInline, StaffNoteInline, StampInlineAuthorMixin, TransitionAdminMixin, money
 from core.audit import audit
 from core.permissions import has_perm
 from core.staff_site import staff_site
@@ -41,7 +41,7 @@ class PortfolioPackageAdmin(admin.ModelAdmin):
 @admin.register(PortfolioEnquiry, site=staff_site)
 class PortfolioEnquiryAdmin(StampInlineAuthorMixin, TransitionAdminMixin, admin.ModelAdmin):
     list_display = ("reference", "model_link", "package_name", "price_snapshot", "city", "preferred_date", "status", "assigned_to", "follow_up_date", "created_at")
-    list_filter = ("status", "priority", "assigned_to", "package")
+    list_filter = (EnquiryFilter, "status", "priority", "assigned_to", "package")
     search_fields = ("reference", "model__public_id")
     list_select_related = ("model", "city", "assigned_to")
     autocomplete_fields = ()
