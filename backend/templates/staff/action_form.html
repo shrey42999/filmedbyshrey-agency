@@ -4,11 +4,11 @@
 <a href="{{ back_url }}">← {{ obj }}</a>
 {% if intro %}<p>{{ intro|linebreaksbr }}</p>{% endif %}
 {% if details %}<dl>{% for k,v in details %}<div><dt>{{ k }}</dt><dd>{{ v|linebreaksbr }}</dd></div>{% endfor %}</dl>{% endif %}
-{% if form.approve_pending_media %}
+{% if form.show_profile_media %}
 <h2>Intro video</h2>
 {% if obj.intro_video.state == "pending" or obj.intro_video.state == "approved" %}
 <video controls playsinline preload="metadata" style="width:100%;max-height:420px;background:#111" src="/api/v1/intro/{{ obj.intro_video.pk }}"></video>
-{% else %}<p>{{ obj.intro_video.get_state_display|default:"Missing" }}</p>{% endif %}
+{% else %}<p>{{ obj.intro_video.get_state_display|default:"No video added (optional)" }}</p>{% endif %}
 <div class="photos">
 {% for photo in obj.media.all %}<a href="{% url 'admin:staff_file' 'media' photo.pk %}" target="_blank" rel="noopener"><img src="{% url 'admin:staff_file' 'media' photo.pk %}" alt="{{ photo.get_kind_display }}">{{ photo.get_kind_display }}</a>{% endfor %}
 </div>{% endif %}

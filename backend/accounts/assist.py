@@ -1,4 +1,4 @@
-"""Time-limited delegated profile editing. The authenticated session stays with staff."""
+"""Time-limited delegated portal access. The authenticated session stays with staff."""
 from time import time
 
 from django.core.exceptions import PermissionDenied
@@ -32,7 +32,7 @@ def begin(request, pk):
         return render(request, "staff/action_form.html", {
             **staff_site.each_context(request), "title": "Sign in as " + target.email,
             "obj": target, "back_url": reverse("admin:accounts_user_changelist"),
-            "intro": f"Edit {target.email} for up to 30 minutes. Changes are saved to their account and logged under your name. This switches the portal across this browser’s tabs.",
+            "intro": f"View and edit the portal as {target.email} for up to 30 minutes. Changes are saved to their account and logged under your name. This switches the portal across this browser’s tabs.",
             "submit_label": "Sign in as " + target.email,
         })
     end(request)
@@ -70,18 +70,16 @@ def apply_access(request):
         return JsonResponse({"detail": "Account access changed. Reload before editing."}, status=409)
     if not state:
         return
-    path = request.path_info
-    profile_route = path in {
-        "/api/v1/model/me", "/api/v1/model/me/social", "/api/v1/model/me/intro",
-        "/api/v1/model/me/submit", "/api/v1/model/me/media", "/api/v1/client/organization",
-    } or path.startswith("/api/v1/model/me/media/")
-    if request.method in ("GET", "HEAD", "OPTIONS"):
-        allowed = profile_route or path.startswith("/api/v1/intro/") or path in {
-            "/api/v1/auth/me", "/api/v1/auth/csrf", "/api/v1/site", "/api/v1/catalog",
-        }
-    else:
-        allowed = supplied and profile_route
-    if not allowed:
-        return JsonResponse({"detail": "Only profile edits are available during admin access."}, status=403)
+    # Delegate portal features only. Views still enforce the target's role and ownership.
+    route = request.path_info.removeprefix("/api/v1/")
+    read_only = request.method in ("GET", "HEAD", "OPTIONS")
+    portal = route.partition("/")[0] in {
+        "model", "client", "talent", "intro", "packages", "quotes", "contracts",
+        "notifications", "reports", "contact", "site", "catalog",
+    }
+    if not (portal or (read_only and route in {"auth/me", "auth/csrf"})):
+        return JsonResponse({"detail": "This action is unavailable during admin access."}, status=403)
+    if not read_only and not supplied:
+        return JsonResponse({"detail": "Reload the account before editing."}, status=403)
     request.assisting_admin = request.user
     request.user = target

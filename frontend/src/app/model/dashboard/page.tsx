@@ -12,12 +12,14 @@ export default function Dashboard() {
   const { data: bookings } = useApi<any[]>("/model/bookings");
   if (loading || !p) return <Spinner />;
   const checks = [
-    ["Basic details", !!(p.display_name && p.gender && p.date_of_birth)],
-    ["Location", !!(p.home_state && p.home_city)],
+    ["Basic details", !!(p.display_name && p.legal_name && p.gender && p.date_of_birth)],
+    ["Home state and city", !!(p.home_state && p.home_city)],
+    ["Current state, city and area", !!(p.current_state && p.current_city && p.current_area)],
+    ["Height", !!p.height_cm],
     ["Languages & categories", p.languages.length > 0 && p.category_ids.length > 0],
     ["Experience", !!p.experience_level],
     ["Private rate", p.session_rate != null],
-    ["Instagram reach", p.instagram.followers_reported != null],
+    ["Instagram username and followers", !!p.instagram.handle && p.instagram.followers_reported != null],
     [`${p.min_photos}–${p.max_photos} photos`, p.media.filter((m) => m.moderation_state !== "rejected").length >= p.min_photos],
     ["Publishing consent", p.publish_consent],
   ] as [string, boolean][];
@@ -25,6 +27,8 @@ export default function Dashboard() {
   const featured = p.badges.find((b) => b.type === "featured");
   const verified = p.badges.find((b) => b.type === "verified");
   const canSubmit = ["draft", "changes_requested", "rejected"].includes(p.status);
+  const needsDetails = p.detail_problems.length > 0;
+  const needsPhoto = p.media.filter(m => m.moderation_state !== "rejected").length < p.min_photos;
   return (
     <div>
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -32,7 +36,7 @@ export default function Dashboard() {
           <p className="text-sm text-muted">Model ID {p.public_id}</p>
           <h1 className="mt-1 text-[38px]">Hi{p.display_name ? `, ${p.display_name}` : ""}</h1>
         </div>
-        <div className="flex flex-wrap gap-2"><LinkButton href="/model/gigs">Find gigs</LinkButton><LinkButton href="/model/preview" variant="outline">Preview profile</LinkButton></div>
+        <div className="flex flex-wrap gap-2"><LinkButton href="/model/gigs">Find gigs</LinkButton>{!canSubmit && <LinkButton href="/model/preview" variant="outline">Preview profile</LinkButton>}</div>
       </div>
 
       <Card className="mt-6">
@@ -46,8 +50,9 @@ export default function Dashboard() {
         {p.pending_changes.length > 0 && <div className="mt-4"><Alert>Your recent edits ({p.pending_changes.join(", ").replace(/_/g, " ")}) are waiting for agency review. Your live profile shows the previous version until then.</Alert></div>}
         {canSubmit && (
           <div className="mt-5 flex flex-wrap gap-3">
-            <LinkButton href="/model/profile">Continue profile</LinkButton>
-            <LinkButton href="/model/photos" variant="outline">Photos &amp; video</LinkButton>
+            <LinkButton href={needsDetails ? "/model/profile" : needsPhoto ? "/model/photos" : "/model/preview"}>
+              {needsDetails ? "Continue profile" : needsPhoto ? "Continue to photos" : "Preview profile"}
+            </LinkButton>
           </div>
         )}
       </Card>

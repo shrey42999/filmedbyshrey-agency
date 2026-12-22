@@ -85,7 +85,7 @@ class ModelProfile(TimeStamped):
     ]
     # Fields whose changes on a live profile must be reviewed before publishing.
     MATERIAL_FIELDS = [
-        "display_name", "gender", "gender_description", "home_state_id", "home_city_id", "home_area_id", "current_state_id", "current_city_id",
+        "display_name", "gender", "gender_description", "home_state_id", "home_city_id", "home_area_id", "current_state_id", "current_city_id", "current_area",
         "travel_preference", "experience_level", "experience_years", "experience_notes", "height_cm",
         "measurements", "show_measurements", "appearance", "show_appearance", "bio", "skills",
     ]
@@ -102,6 +102,7 @@ class ModelProfile(TimeStamped):
     gender_description = models.CharField(max_length=40, blank=True)
     current_state = models.ForeignKey("catalog.Location", null=True, blank=True, on_delete=models.PROTECT, related_name="+", limit_choices_to={"kind": "state"})
     current_city = models.ForeignKey("catalog.Location", null=True, blank=True, on_delete=models.PROTECT, related_name="+", limit_choices_to={"kind": "city"})
+    current_area = models.CharField(max_length=100, blank=True, help_text="Neighbourhood or locality only. Do not enter a street address.")
     home_state = models.ForeignKey("catalog.Location", null=True, blank=True, on_delete=models.PROTECT, related_name="+")
     home_city = models.ForeignKey("catalog.Location", null=True, blank=True, on_delete=models.PROTECT, related_name="+")
     home_area = models.ForeignKey("catalog.Location", null=True, blank=True, on_delete=models.PROTECT, related_name="+")

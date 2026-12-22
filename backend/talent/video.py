@@ -1,4 +1,4 @@
-"""Private, moderated intro videos. Only transcoded MP4 files can be played."""
+"""Private intro videos follow profile visibility. Only transcoded MP4 files can be played."""
 import json
 import logging
 import math
@@ -23,6 +23,7 @@ from talent.tasks import compress_intro
 
 log = logging.getLogger(__name__)
 INPUT = ["-protocol_whitelist", "file", "-f", "mov"]
+# Older workers marked successful transcodes as pending. Both states are playable.
 READY = ("pending", "approved")
 
 
@@ -95,7 +96,7 @@ def transcode(pk, *, retry=False):
                     return
                 with output.open("rb") as f:
                     row.file.save("intro.mp4", File(f), save=False)
-                row.state = "pending"
+                row.state = "approved"
                 row.save()
                 transaction.on_commit(lambda: video.file.delete(save=False), robust=True)
     except subprocess.TimeoutExpired:
@@ -206,7 +207,7 @@ class PlayIntro(APIView):
         video = get_object_or_404(IntroVideo.objects.select_related("model"), pk=pk, state__in=READY)
         user = request.user
         if user.pk != video.model.user_id and not has_perm(user, "models_review"):
-            if not (IsClient().has_permission(request, self) and video.state == "approved"
+            if not (IsClient().has_permission(request, self)
                     and ModelProfile.objects.publicly_visible().filter(pk=video.model_id).exists()):
                 raise Http404
         if not video.file or not video.file.storage.exists(video.file.name):

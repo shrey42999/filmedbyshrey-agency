@@ -168,8 +168,9 @@ class BadgeFilter(admin.SimpleListFilter):
 
 
 class ReviewForm(forms.Form):
+    show_profile_media = True
     decision = forms.ChoiceField(choices=[("approved", "Approve & publish"), ("changes_requested", "Request changes"), ("rejected", "Reject")])
-    approve_pending_media = forms.BooleanField(required=False, initial=True, label="Approve pending intro video with this profile")
+
     message = forms.CharField(required=False, widget=forms.Textarea(attrs={"rows": 3}), label="Message to model (required for changes/reject)")
     internal_notes = forms.CharField(required=False, widget=forms.Textarea(attrs={"rows": 2}), label="Internal notes (staff only)")
 
@@ -247,6 +248,11 @@ class ProfileAdminForm(forms.ModelForm):
     def clean(self):
         data = super().clean()
         state, city = data.get("current_state"), data.get("current_city")
+        if data.get("current_area") and not city:
+            self.add_error("current_area", "Choose the current city first.")
+        if self.instance.status in (ModelProfile.SUBMITTED, ModelProfile.UNDER_REVIEW, ModelProfile.APPROVED,
+                                    ModelProfile.HIDDEN) and self.instance.current_area and not data.get("current_area"):
+            self.add_error("current_area", "Current area is required.")
         if bool(state) != bool(city) or (city and city.parent_id != state.pk):
             raise ValidationError("Select a current city in the selected state, or leave both blank.")
         return data
@@ -281,7 +287,7 @@ class ModelProfileAdmin(StampInlineAuthorMixin, admin.ModelAdmin):
     def get_fieldsets(self, request, obj=None):
         sets = [
             ("Status", {"fields": ("public_id", "status", "user_link", "submitted_at", "approved_at", "review_message", "pending_changes_display")}),
-            ("Client-facing profile", {"fields": ("display_name", ("gender", "gender_description"), "age_display", ("home_state", "home_city", "home_area"), ("current_state", "current_city"), "travel_preference",
+            ("Client-facing profile", {"fields": ("display_name", ("gender", "gender_description"), "age_display", ("home_state", "home_city", "home_area"), ("current_state", "current_city", "current_area"), "travel_preference",
                                                    ("experience_level", "experience_years"), "experience_notes", ("height_cm", "measurements", "show_measurements"),
                                                    ("appearance", "show_appearance"), "bio", "skills", ("availability_notes", "available_from"))}),
             ("Instagram reach (only the approved count is client-facing)", {"fields": (("followers_reported", "instagram_followers"), ("followers_status", "followers_checked_at"))}),
@@ -411,7 +417,7 @@ class ModelProfileAdmin(StampInlineAuthorMixin, admin.ModelAdmin):
                 raise ValidationError("The profile status changed. Reload before reviewing.")
             if profile.status == ModelProfile.DRAFT and d["decision"] == "approved":
                 profile = services.submit_for_review(profile, request.user, request, immediate_review=True)
-            services.review_profile(profile, d["decision"], request.user, d["message"], d["internal_notes"], d["approve_pending_media"], request)
+            services.review_profile(profile, d["decision"], request.user, d["message"], d["internal_notes"], request=request)
             return f"Profile {obj.public_id}: {d['decision'].replace('_', ' ')}."
 
         intro = ""
@@ -501,7 +507,7 @@ class ModelProfileAdmin(StampInlineAuthorMixin, admin.ModelAdmin):
         ok = 0
         for p in qs:
             try:
-                services.review_profile(p, "approved", request.user, internal_notes=request.POST.get("reason", ""), approve_pending_media=True, request=request)
+                services.review_profile(p, "approved", request.user, internal_notes=request.POST.get("reason", ""), request=request)
                 ok += 1
             except ValidationError as e:
                 messages.warning(request, f"{p.public_id}: {'; '.join(e.messages)}")
@@ -582,12 +588,15 @@ class ModelBadgeAdmin(admin.ModelAdmin):
 
 @admin.register(IntroVideo, site=staff_site)
 class IntroAdmin(admin.ModelAdmin):
-    list_display = ("model", "preview", "state", "created_at")
-    list_filter = ("state",)
+    list_display = ("model", "preview", "processing_status", "created_at")
     list_select_related = ("model",)
     search_fields = ("model__public_id", "model__display_name")
-    actions = ("approve", "reject")
-    fields = readonly_fields = ("model", "preview", "state", "created_at")
+    actions = None
+    fields = readonly_fields = ("model", "preview", "processing_status", "created_at")
+
+    @admin.display(description="Video status")
+    def processing_status(self, obj):
+        return "Ready" if obj.state in ("approved", "pending") else obj.get_state_display()
 
     def has_module_permission(self, request):
         return has_perm(request.user, "models_review")
@@ -608,27 +617,3 @@ class IntroAdmin(admin.ModelAdmin):
         if obj.state not in ("pending", "approved"):
             return "—"
         return format_html('<video controls playsinline preload="none" width="240" style="max-height:240px" src="/api/v1/intro/{}"></video>', obj.pk)
-
-    @admin.action(description="Approve selected introductions", permissions=["view"])
-    def approve(self, request, queryset):
-        self.moderate(request, queryset, "approved")
-
-    @admin.action(description="Reject selected introductions", permissions=["view"])
-    def reject(self, request, queryset):
-        self.moderate(request, queryset, "rejected")
-
-    def moderate(self, request, queryset, state):
-        from django.db import transaction
-        from core.notify import notify
-
-        with transaction.atomic():
-            count = 0
-            for video in queryset.select_for_update().filter(state__in=["pending", "approved"]).exclude(state=state):
-                video.state = state
-                video.save()
-                audit(request.user, f"intro:{state}", video, request=request)
-                notify(video.model.user, "intro_review", f"Intro video {state}",
-                       "Please upload a replacement." if state == "rejected" else "Your intro has been approved.",
-                       "/model/photos", send_email=False)
-                count += 1
-        self.message_user(request, f"{count} intro video(s) {state}.")

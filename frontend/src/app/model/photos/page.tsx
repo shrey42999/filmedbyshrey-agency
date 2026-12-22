@@ -4,7 +4,7 @@ import IntroVideo from "@/components/IntroVideo";
 import { api, accessAccount } from "@/lib/api";
 import { useApi } from "@/lib/session";
 import { MyMedia, MyProfile } from "@/lib/model";
-import { Alert, Button, Card, Checkbox, Empty, Spinner, StatusPill } from "@/components/ui";
+import { Alert, Button, LinkButton, Card, Checkbox, Empty, Spinner, StatusPill } from "@/components/ui";
 
 function csrf() {
   const m = document.cookie.match(/(?:^|; )csrftoken=([^;]+)/);
@@ -54,6 +54,7 @@ export default function Photos() {
 
   if (loading || !p) return <Spinner />;
   const usable = media.filter((m) => m.moderation_state !== "rejected").length;
+  const keepLastPhoto = usable === 1 && ["submitted", "under_review", "approved", "hidden"].includes(p.status);
   const room = Math.max(0, p.max_photos - usable);
 
   function pick(list: FileList | null) {
@@ -111,8 +112,17 @@ export default function Photos() {
     setMedia((m) => m.map((x) => (x.id === id ? { ...x, kind: k } : x)));
   }
 
+  if (p.detail_problems.length) return (
+    <Card>
+      <h1 className="text-2xl">Finish your profile details first</h1>
+      <ul className="my-5 list-disc pl-5">{p.detail_problems.map(item => <li key={item}>{item}</li>)}</ul>
+      <LinkButton href="/model/profile">Go to details</LinkButton>
+    </Card>
+  );
+
   return (
     <div>
+      <p className="text-sm font-semibold text-studio">Step 2 of 3</p>
       <h1 className="text-[36px]">Photos &amp; video</h1>
       <IntroVideo profile={p} />
       <p className="mt-6 max-w-2xl text-muted">Upload {p.min_photos} to {p.max_photos} photos, up to {p.max_photo_mb} MB each. Start with a clear headshot. Photos appear as soon as your profile goes live. New photos on a live profile appear immediately.</p>
@@ -189,12 +199,23 @@ export default function Photos() {
                   <button onClick={() => move(i, 1)} disabled={i === media.length - 1} aria-label="Move later" className="rounded-full px-2 py-1 hover:bg-cloud disabled:opacity-30">→</button>
                 </div>
                 {!m.is_cover && m.moderation_state !== "rejected" && <button onClick={() => setCover(m.id)} className="font-semibold underline">Make cover</button>}
-                {usable === 1 && m.moderation_state !== "rejected" && ["submitted", "under_review", "approved", "hidden"].includes(p.status) ? <span>Upload another photo before deleting this one.</span> : <button onClick={() => remove(m.id)} className="text-studio hover:underline">Delete</button>}
+                <button type="button" onClick={() => remove(m.id)}
+                  disabled={keepLastPhoto && m.moderation_state !== "rejected"}
+                  className="mt-1 w-full rounded-full border border-studio px-2 py-2 font-semibold text-studio enabled:hover:bg-blush disabled:cursor-not-allowed disabled:border-line disabled:text-muted">
+                  Delete photo
+                </button>
+                {keepLastPhoto && m.moderation_state !== "rejected" && <span>Upload another photo before deleting this one.</span>}
               </div>
             </li>
           ))}
         </ul>
       )}
+      <div className="sticky bottom-0 z-10 mt-6 flex flex-wrap items-center gap-3 border-t border-line bg-white/95 py-4">
+        <LinkButton href="/model/profile" variant="outline">Back to details</LinkButton>
+        {usable >= p.min_photos && progress === null && !queue.length
+          ? <LinkButton href="/model/preview">Preview profile →</LinkButton>
+          : <p className="text-sm text-muted">{queue.length ? "Upload or remove your selected photos to continue." : "Upload at least one photo to preview your profile."}</p>}
+      </div>
     </div>
   );
 }

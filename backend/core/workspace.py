@@ -12,7 +12,7 @@ from casting.models import Booking, CampaignEnquiry, Payment, Quote
 from core.models import ContactMessage, Report
 from core.staff_site import staff_site
 from portfolio.models import PortfolioEnquiry
-from talent.models import IntroVideo, ModelProfile
+from talent.models import ModelProfile
 
 # The permissions and URLs come from the registered record handlers.
 GROUPS = {
@@ -109,7 +109,7 @@ def work_queue(request, sections):
     open_portfolio = open_enquiries(portfolio)
     rows = [
         ("Profiles pending review", models.filter(status__in=("submitted", "under_review")), "status__in=submitted,under_review"),
-        ("Intro videos awaiting review", IntroVideo.objects.filter(state="pending"), "state__exact=pending"),
+
         ("New brand enquiries", campaigns.filter(status="new"), "status__exact=new"),
         ("New portfolio requests", portfolio.filter(status="new"), "status__exact=new"),
         ("Profile edits", models.exclude(pending_changes={}), "pending=yes"),

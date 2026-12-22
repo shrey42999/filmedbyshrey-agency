@@ -11,7 +11,7 @@ from core.models import SiteSettings
 from core.notify import notify
 from core.transitions import transition
 from talent import media as media_lib
-from talent.models import IntroVideo, ModelBadge, ModelCategory, ModelLanguage, ModelProfile, ModelWorkLocation, ProfileMedia, ProfileReview
+from talent.models import ModelBadge, ModelCategory, ModelLanguage, ModelProfile, ModelWorkLocation, ProfileMedia, ProfileReview
 
 LIVE_LIKE = (ModelProfile.APPROVED, ModelProfile.HIDDEN, ModelProfile.SUSPENDED)
 
@@ -113,26 +113,38 @@ def discard_pending_changes(profile, actor, message, request=None):
 
 # ---------- submission & review --------------------------------------------
 
-def submission_problems(profile, site=None):
+def detail_problems(profile, site=None):
     site = site or SiteSettings.get()
     problems = []
     required = {
         "display_name": "Display name", "gender": "Gender", "date_of_birth": "Date of birth",
+        "legal_name": "Full legal name", "height_cm": "Height in cm",
+        "current_state_id": "Current state", "current_city_id": "Current city", "current_area": "Current area",
+        "instagram_handle": "Instagram username",
         "home_state_id": "Home state", "home_city_id": "Home city", "experience_level": "Experience",
     }
     for f, label in required.items():
-        if not getattr(profile, f):
+        value = getattr(profile, f)
+        if not value or (isinstance(value, str) and not value.strip()):
             problems.append(f"{label} is required.")
+    if profile.followers_reported is None:
+        problems.append("Instagram follower count is required.")
     if profile.date_of_birth and profile.age is not None and profile.age < site.min_model_age:
         problems.append(f"Models must be at least {site.min_model_age} years old.")
     if not profile.languages.exists():
         problems.append("Add at least one language.")
     if not profile.categories.exists():
         problems.append("Choose at least one work category.")
-    if not profile.publish_consent_at:
-        problems.append("Please give consent to display your approved profile details, photos and intro video.")
     if not profile.session_rate_paise:
         problems.append("Enter your expected session rate (kept private).")
+    return problems
+
+
+def submission_problems(profile, site=None, *, details=None):
+    site = site or SiteSettings.get()
+    problems = detail_problems(profile, site) if details is None else list(details)
+    if not profile.publish_consent_at:
+        problems.append("Please give consent to display your approved profile details, photos and intro video.")
     usable = profile.media.exclude(moderation_state=ProfileMedia.REJECTED).count()
     if usable < site.min_photos_to_publish:
         problems.append("Upload at least one photo.")
@@ -142,8 +154,10 @@ def submission_problems(profile, site=None):
 
 
 @transaction.atomic
-def submit_for_review(profile, actor, request=None, *, immediate_review=False):
+def submit_for_review(profile, actor, request=None, *, immediate_review=False, publish_consent=None):
     profile = ModelProfile.objects.select_for_update().get(pk=profile.pk)
+    if publish_consent is True and not profile.publish_consent_at:
+        profile.publish_consent_at = timezone.now()
     problems = submission_problems(profile)
     if problems:
         raise ValidationError(problems)
@@ -195,14 +209,12 @@ def _ensure_cover(profile):
 
 
 @transaction.atomic
-def review_profile(profile, decision, actor, message="", internal_notes="", approve_pending_media=False, request=None):
+def review_profile(profile, decision, actor, message="", internal_notes="", request=None):
     site = SiteSettings.get()
     if decision == "approved":
-        intro = IntroVideo.objects.select_for_update().filter(model=profile).first()
-        if intro and intro.state == "pending" and approve_pending_media:
-            intro.state = "approved"
-            intro.save()
-            audit(actor, "intro:approve", intro, request=request)
+        problems = submission_problems(profile, site)
+        if problems:
+            raise ValidationError(problems)
         require_photo(profile)
         if profile.age is not None and profile.age < site.min_model_age:
             raise ValidationError(f"Model is under the minimum age of {site.min_model_age}.")

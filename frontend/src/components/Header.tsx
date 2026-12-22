@@ -34,7 +34,7 @@ export default function Header() {
       setExitError(true);
     }
   }
-  const links = me?.assisted ? [] : [
+  const links = [
     ...(me?.role === "client" ? [
       { href: "/talent", label: "Find models" }, { href: "/brand/gigs", label: "My gigs" },
     ] : me?.role === "model" ? [
@@ -95,7 +95,7 @@ export default function Header() {
               </button>
               {acct && (
                 <div className="absolute right-0 mt-2 w-60 rounded-2xl border border-line bg-white p-2 shadow-[0_18px_50px_-20px_rgba(35,39,43,.35)]">
-                  {portal.filter(p => !me?.assisted || ["/model/profile", "/model/photos", "/brand/company"].includes(p.href)).map((p) => (
+                  {portal.map((p) => (
                     <Link key={p.href} href={p.href} className="block rounded-xl px-3 py-2 text-sm hover:bg-cloud">{p.label}</Link>
                   ))}
                   <Link href="/notifications" className="flex justify-between rounded-xl px-3 py-2 text-sm hover:bg-cloud">

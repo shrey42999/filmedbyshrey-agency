@@ -16,8 +16,9 @@ export default function AccountSettings({ deletionCopy }: { deletionCopy: string
       <Card className="mt-6">
         <h2 className="text-xl">Email</h2>
         <p className="mt-2 text-[15px]">{me?.email} {me?.email_verified ? <span className="text-forest">· verified</span> : <span className="text-muted">· not verified</span>}</p>
-        {!me?.email_verified && (sent ? <p className="mt-3 text-sm text-forest">Verification link sent. Check your inbox.</p> : <Button className="mt-3" size="sm" variant="outline" onClick={async () => { await api("/auth/verify-email", { body: { resend: true } }); setSent(true); }}>Send verification link</Button>)}
+        {!me?.assisted && !me?.email_verified && (sent ? <p className="mt-3 text-sm text-forest">Verification link sent. Check your inbox.</p> : <Button className="mt-3" size="sm" variant="outline" onClick={async () => { await api("/auth/verify-email", { body: { resend: true } }); setSent(true); }}>Send verification link</Button>)}
       </Card>
+      {me?.assisted ? <p className="mt-5 text-sm text-muted">Only the account owner can verify their email, change their password or request account deletion.</p> : <>
       <Card className="mt-5">
         <h2 className="text-xl">Change password</h2>
         <form className="mt-4 grid max-w-xl gap-4" onSubmit={async (e) => { e.preventDefault(); setPwErr(null); setPwOk(false); try { await api("/auth/password-change", { body: pw }); setPwOk(true); setPw({ current_password: "", new_password: "" }); } catch (x) { setPwErr(x); } }}>
@@ -35,6 +36,7 @@ export default function AccountSettings({ deletionCopy }: { deletionCopy: string
           <Button className="mt-4" variant="outline" onClick={async () => { if (!confirm("Request deletion of your account?")) return; const r = await api("/auth/deletion-request", { method: "POST" }); setDelDone(r.detail || "Deletion requested."); refresh(); }}>Request account deletion</Button>
         )}
       </Card>
+      </>}
     </>
   );
 }

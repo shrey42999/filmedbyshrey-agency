@@ -76,6 +76,7 @@ class AgencyFlowTests(TestCase):
 
     def complete_profile(self, c, followers=125000, work=None, dob=date(1999, 3, 4), langs=None, gender="female"):
         r = c.patch("/api/v1/model/me", {
+            "current_state": self.ka.pk, "current_city": self.blr.pk, "current_area": "Indiranagar", "height_cm": 170,
             "display_name": "Asha", "gender": gender, "date_of_birth": dob.isoformat(), "legal_name": "Legal Fullname",
             "home_state": self.ka.pk, "home_city": self.blr.pk, "travel_preference": "selected", "experience_level": "experienced",
             "languages": [{"id": x.pk} for x in (langs or [self.hi, self.en, self.kn])], "category_ids": [self.commercial.pk],
@@ -95,7 +96,7 @@ class AgencyFlowTests(TestCase):
         r = c.post("/api/v1/model/me/submit")
         self.assertEqual(r.status_code, 200, r.content)
         p = ModelProfile.objects.get(user__email=email)
-        ts.review_profile(p, "approved", self.staff, approve_pending_media=True)
+        ts.review_profile(p, "approved", self.staff)
         p.refresh_from_db()
         return p, c
 
@@ -172,12 +173,25 @@ class AgencyFlowTests(TestCase):
         self.assertEqual(staff.patch("/api/v1/model/me", {"display_name": "Sky"}, format="json").status_code, 200)
         self.assertEqual(model.get("/api/v1/model/me").json()["display_name"], "Sky")
         self.assertTrue(AuditLog.objects.filter(actor=self.staff, action="assist:edit", object_id=str(u.pk)).exists())
-        for path in ("auth/password-change", "auth/deletion-request", "model/me/visibility", "model/gigs"):
+        self.assertEqual(staff.get("/api/v1/model/gigs").status_code, 200)
+        self.assertEqual(staff.get("/api/v1/talent").status_code, 403)
+        self.assertEqual(staff.get("/api/v1/staff/dashboard").status_code, 403)
+        for path in ("auth/password-change", "auth/deletion-request", "auth/logout"):
             self.assertEqual(staff.post("/api/v1/" + path).status_code, 403)
         self.assertRedirects(staff.post(f"/staff/accounts/user/{b.pk}/assist/"), "/brand/company", fetch_redirect_response=False)
         org = "/api/v1/client/organization"
         self.assertEqual(staff.patch(org, {"name": "Stale"}).status_code, 409)
         staff.credentials(HTTP_X_ASSIST_ACCOUNT=str(b.pk))
+        staff.credentials()
+        for path in ("talent", "client/shortlist", "client/gigs", "client/enquiries", "notifications"):
+            self.assertEqual(staff.get("/api/v1/" + path).status_code, 200, path)
+        self.assertEqual(staff.patch(org, {"name": "Missing header"}).status_code, 403)
+        staff.credentials(HTTP_X_ASSIST_ACCOUNT=str(b.pk))
+        self.assertEqual(staff.get("/api/v1/model/gigs").status_code, 403)
+        today = timezone.localdate()
+        gig = dict(title="Lookbook", city="Bengaluru", requirements="Two outdoor looks", budget="₹5000",
+                   deadline=today, shoot_date=today + timedelta(days=2))
+        self.assertEqual(staff.post("/api/v1/client/gigs", gig).status_code, 201)
         self.assertEqual(staff.patch(org, {"name": "Brand Studio"}, format="json").status_code, 200)
         self.assertEqual(b.organization.name, "Brand Studio")
         self.assertEqual(staff.post("/api/v1/auth/assist/stop").status_code, 200)
@@ -214,6 +228,46 @@ class AgencyFlowTests(TestCase):
         self.assertTrue(p.approved_at)
         self.assertTrue(self.brand().get("/api/v1/talent/" + p.public_id).json()["cover_url"])
 
+    def test_preview_submission(self):
+        c = self.register_model()
+        url = "/api/v1/model/me"
+        self.assertTrue(c.get(url).json()["detail_problems"])
+        consent = {"publish_consent": True}
+        self.assertEqual(c.post(url + "/submit", consent, format="json").status_code, 400)
+        self.assertFalse(c.get(url).json()["publish_consent"])
+        self.complete_profile(c)
+        c.patch(url, {"publish_consent": False}, format="json")
+        profile = ModelProfile.objects.get()
+        for photo in profile.media.all():
+            c.delete(f"{url}/media/{photo.pk}")
+        self.assertEqual(c.get(url).json()["detail_problems"], [])
+        self.assertEqual(c.post(url + "/submit", consent, format="json").status_code, 400)
+        self.assertFalse(c.get(url).json()["publish_consent"])
+        c.post(url + "/media", {"file": SimpleUploadedFile("one.jpg", jpeg_bytes(), "image/jpeg"), "consent": "true"}, format="multipart")
+        self.assertEqual(c.post(url + "/submit").status_code, 400)
+        result = c.post(url + "/submit", consent, format="json").json()
+        self.assertEqual(result["status"], "submitted")
+        self.assertTrue(result["publish_consent"])
+
+    def test_required_model_details(self):
+        c = self.register_model()
+        self.complete_profile(c)
+        url = "/api/v1/model/me"
+        p = ModelProfile.objects.get()
+        for field, empty in (("legal_name", " "), ("height_cm", None), ("home_state_id", None),
+                             ("home_city_id", None), ("current_state_id", None), ("current_city_id", None), ("current_area", " "),
+                             ("instagram_handle", ""), ("followers_reported", None)):
+            with self.subTest(field=field):
+                ModelProfile.objects.filter(pk=p.pk).update(**{field: empty})
+                self.assertEqual(c.post(url + "/submit").status_code, 400)
+                ModelProfile.objects.filter(pk=p.pk).update(**{field: getattr(p, field)})
+        r = c.patch(url, {"instagram": {"handle": "@model", "followers": 0}}, format="json")
+        self.assertEqual(r.json()["instagram"]["followers_reported"], 0)
+        self.assertEqual(r.json()["instagram"]["handle"], "model")
+        self.assertEqual(c.post(url + "/submit").json()["status"], "submitted")
+        self.assertEqual(c.patch(url, {"legal_name": ""}, format="json").status_code, 400)
+        self.assertEqual(c.patch(url + "/social", {"followers": None}, format="json").status_code, 400)
+
     def test_bio_rejects_contact_details(self):
         c = self.register_model()
         r = c.patch("/api/v1/model/me", {"bio": "DM me on insta @asha.models or call 9876543210"}, format="json")
@@ -227,7 +281,7 @@ class AgencyFlowTests(TestCase):
         brand = self.brand()
         self.assertEqual(brand.get(f"/api/v1/talent/{p.public_id}").status_code, 404)
         self.assertEqual(brand.get("/api/v1/talent").json()["count"], 0)
-        ts.review_profile(p, "approved", self.staff, approve_pending_media=True)
+        ts.review_profile(p, "approved", self.staff)
         self.assertEqual(brand.get(f"/api/v1/talent/{p.public_id}").status_code, 200)
         cover = brand.get(f"/api/v1/talent/{p.public_id}").json()["cover_url"]
         ts.set_visibility(p, "suspended", self.staff, reason="test")
@@ -263,7 +317,8 @@ class AgencyFlowTests(TestCase):
         a, _ = self.approved_model("a@example.com", "9811111111", 100000)
         b, _ = self.approved_model("b@example.com", "9822222222", 125000)
         c, _ = self.approved_model("c@example.com", "9833333333", 99999)
-        d, _ = self.approved_model("d@example.com", "9844444444", None)
+        d, _ = self.approved_model("d@example.com", "9844444444", 0)
+        ModelProfile.objects.filter(pk=d.pk).update(instagram_followers=None, followers_reported=None)  # legacy profile
         e, _ = self.approved_model("e@example.com", "9855555555", 500000, langs=[self.hi])
         brand = self.brand()
         res = lambda q: sorted(x["public_id"] for x in brand.get("/api/v1/talent?" + q).json()["results"])  # noqa: E731
@@ -743,7 +798,7 @@ class AgencyFlowTests(TestCase):
         self.assertEqual(upload([clip(1), clip(1)]).status_code, 400)
         self.assertEqual(upload(clip(60)).status_code, 202)
         old = IntroVideo.objects.get()
-        self.assertEqual(old.state, "pending")
+        self.assertEqual(old.state, "approved")
         from unittest.mock import patch as mock_patch
         run = subprocess.run
         attempts = []
@@ -762,7 +817,7 @@ class AgencyFlowTests(TestCase):
         video = IntroVideo.objects.get()
         self.assertNotEqual(video.pk, old.pk)
         self.assertFalse(old.file.storage.exists(old.file.name))
-        self.assertEqual(video.state, "pending")
+        self.assertEqual(video.state, "approved")
         track = inspect(video.file.path)
         self.assertEqual((track["width"], track["height"]), (720, 1280))
         url = model.get("/api/v1/model/me").json()["intro"]["url"]
@@ -770,12 +825,19 @@ class AgencyFlowTests(TestCase):
         self.assertEqual(APIClient().get(url).status_code, 404)
         self.assertEqual(self.staffc.get(url).status_code, 200)
         self.assertEqual(model.post("/api/v1/model/me/submit").status_code, 200)
-        ts.review_profile(video.model, "approved", self.staff, approve_pending_media=True)
+        ts.review_profile(video.model, "approved", self.staff)
         self.assertEqual(brand.get(f"/api/v1/talent/{video.model.public_id}").json()["intro_url"], url)
         result = brand.get(url, HTTP_RANGE="bytes=0-15")
         self.assertEqual(result.status_code, 206)
         self.assertEqual(len(b"".join(result.streaming_content)), 16)
         self.assertEqual(brand.get(url, HTTP_RANGE="bytes=999999999-").status_code, 416)
+        self.assertEqual(upload(clip(2)).status_code, 202)
+        self.assertEqual(brand.get(url).status_code, 404)
+        url = model.get("/api/v1/model/me").json()["intro"]["url"]
+        self.assertEqual(brand.get(url).status_code, 200)
+        IntroVideo.objects.update(state="pending")  # Legacy successful transcode
+        self.assertEqual(brand.get(f"/api/v1/talent/{video.model.public_id}").json()["intro_url"], url)
+        self.assertEqual(brand.get(url).status_code, 200)
         ts.set_visibility(video.model, "hidden", self.staff, reason="test")
         self.assertEqual(brand.get(url).status_code, 404)
         self.assertEqual(model.delete("/api/v1/model/me/intro").status_code, 204)
@@ -788,6 +850,9 @@ class AgencyFlowTests(TestCase):
         self.assertEqual(c.patch(url, {"current_state": self.ka.pk, "current_city": self.mum.pk}, format="json").status_code, 400)
         result = c.patch(url, {"current_state": self.mh.pk, "current_city": self.mum.pk}, format="json")
         self.assertEqual(result.json()["current_city"], self.mum.pk)
+        self.assertEqual(result.json()["current_area"], "")
+        self.assertEqual(c.post(url + "/submit").status_code, 400)
+        self.assertEqual(c.patch(url, {"current_area": "Bandra West", "home_area": None}, format="json").status_code, 200)
         self.assertEqual(result.json()["max_photos"], 4)
         for status in (201, 400):
             r = c.post(url + "/media", {"file": SimpleUploadedFile("four.jpg", jpeg_bytes(), "image/jpeg"), "consent": "true"}, format="multipart")
@@ -799,7 +864,9 @@ class AgencyFlowTests(TestCase):
         self.assertEqual(form.clean_session_rate_paise(), 1234500)
         self.assertEqual(c.post(url + "/submit").status_code, 200)
         profile.refresh_from_db()
-        ts.review_profile(profile, "approved", self.staff, approve_pending_media=True)
+        ts.review_profile(profile, "approved", self.staff)
         detail = self.brand().get("/api/v1/talent/" + profile.public_id).json()
         self.assertEqual(detail["base_city"], self.mum.name)
+        self.assertEqual(detail["base_area"], "Bandra West")
+        self.assertEqual(c.patch(url, {"current_area": ""}, format="json").status_code, 400)
         self.assertIsNone(detail["intro_url"])

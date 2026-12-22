@@ -1,3 +1,4 @@
+from rest_framework import serializers
 from django.db import transaction
 from django.db.models import Max, Prefetch
 from django.http import Http404
@@ -99,6 +100,7 @@ class MyProfileView(APIView):
         p = _my_profile(request)
         return Response(my_profile_payload(p, SiteSettings.get()))
 
+    @transaction.atomic
     def patch(self, request):
         p = _my_profile(request)
         if p.status in (ModelProfile.SUSPENDED, ModelProfile.ARCHIVED):
@@ -124,6 +126,8 @@ class MyProfileView(APIView):
             if field in d:
                 location = d.pop(field)
                 d[field + "_id"] = location.pk if location else None
+        if "instagram" in request.data:
+            save_social(p, request.data["instagram"])
         pending = services.update_profile(p, d, m2m, request.user, request)
         p.refresh_from_db()
         if consent is False and p.status == ModelProfile.APPROVED:
@@ -140,7 +144,9 @@ class SubmitView(APIView):
         p = _my_profile(request)
         if p.status not in (ModelProfile.DRAFT, ModelProfile.CHANGES_REQUESTED, ModelProfile.REJECTED, ModelProfile.HIDDEN):
             return Response({"detail": "Your profile is already submitted or live."}, status=400)
-        services.submit_for_review(p, request.user, request)
+        if "publish_consent" in request.data and request.data["publish_consent"] is not True:
+            return Response({"detail": "Confirm publishing consent before submitting."}, status=400)
+        p = services.submit_for_review(p, request.user, request, publish_consent=request.data.get("publish_consent"))
         return Response(my_profile_payload(p, SiteSettings.get()))
 
 
@@ -172,6 +178,36 @@ class VisibilityView(APIView):
         return Response(my_profile_payload(p, SiteSettings.get()))
 
 
+def save_social(p, data):
+    s = SocialSerializer(data=data)
+    s.is_valid(raise_exception=True)
+    d = s.validated_data
+    if p.status in (*services.LIVE_LIKE, ModelProfile.SUBMITTED, ModelProfile.UNDER_REVIEW):
+        if p.instagram_handle and "handle" in d and not d["handle"]:
+            raise serializers.ValidationError({"handle": "Instagram username is required."})
+        if p.followers_reported is not None and "followers" in d and d["followers"] is None:
+            raise serializers.ValidationError({"followers": "Instagram follower count is required."})
+    fields = []
+    if "handle" in d:
+        p.instagram_handle = d["handle"]
+        fields.append("instagram_handle")
+    if "url" in d:
+        p.instagram_url = d["url"]
+        fields.append("instagram_url")
+    if "followers" in d and d["followers"] != p.followers_reported:
+        p.followers_reported = d["followers"]
+        fields.append("followers_reported")
+        if p.status not in services.LIVE_LIKE:
+            # Not public yet: approval will review the count.
+            p.followers_status = "unverified"
+            fields.append("followers_status")
+    p.save(update_fields=fields + ["updated_at"])
+    if "followers_reported" in fields and p.status in services.LIVE_LIKE and d["followers"] != p.instagram_followers:
+        from core.notify import notify_agency
+
+        notify_agency("Follower count update to review", f"{p.public_id} updated their follower count.", f"/staff/talent/modelprofile/{p.pk}/change/")
+
+
 class SocialView(APIView):
     permission_classes = [IsModel]
 
@@ -180,28 +216,7 @@ class SocialView(APIView):
 
     def patch(self, request):
         p = _my_profile(request)
-        s = SocialSerializer(data=request.data)
-        s.is_valid(raise_exception=True)
-        d = s.validated_data
-        fields = []
-        if "handle" in d:
-            p.instagram_handle = d["handle"]
-            fields.append("instagram_handle")
-        if "url" in d:
-            p.instagram_url = d["url"]
-            fields.append("instagram_url")
-        if "followers" in d:
-            p.followers_reported = d["followers"]
-            fields.append("followers_reported")
-            if p.status not in services.LIVE_LIKE:
-                # Not public yet: approval will review the count.
-                p.followers_status = "unverified"
-                fields.append("followers_status")
-        p.save(update_fields=fields + ["updated_at"])
-        if "followers" in d and p.status in services.LIVE_LIKE and d["followers"] != p.instagram_followers:
-            from core.notify import notify_agency
-
-            notify_agency("Follower count update to review", f"{p.public_id} updated their follower count.", f"/staff/talent/modelprofile/{p.pk}/change/")
+        save_social(p, request.data)
         return Response(my_profile_payload(p, SiteSettings.get())["instagram"])
 
 

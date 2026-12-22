@@ -101,7 +101,7 @@ class ModelReviewView(APIView):
         decision = request.data.get("decision")
         if decision in ("approved", "changes_requested", "rejected"):
             ts.review_profile(p, decision, request.user, message=request.data.get("message", ""), internal_notes=request.data.get("internal_notes", ""),
-                              approve_pending_media=bool(request.data.get("approve_pending_media")), request=request)
+                              request=request)
         elif decision in ("hidden", "suspended", "archived"):
             ts.set_visibility(p, decision, request.user, reason=request.data.get("reason", ""), request=request)
         elif decision == "apply_pending":

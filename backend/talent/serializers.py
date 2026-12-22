@@ -12,7 +12,7 @@ from rest_framework import serializers
 from catalog.models import Language, Location, WorkCategory
 from core.models import SiteSettings
 from core.moderation import validate_no_contact
-from talent.video import payload as intro_payload
+from talent.video import READY, payload as intro_payload
 from talent.filters import follower_band, format_count
 from talent.models import ModelLanguage, ModelProfile, ProfileMedia
 
@@ -89,7 +89,7 @@ def talent_detail(profile, site, preview=False):
         work.append(str(wl.location))
     data.update(
         {
-            "base_area": _loc_name(profile.home_area) if not profile.current_city_id or profile.current_city_id == profile.home_city_id else None,
+            "base_area": profile.current_area or None,
             "work_locations": work,
             "travel_preference": profile.get_travel_preference_display(),
             "languages_detail": [{"name": ml.language.name, "proficiency": ml.get_proficiency_display() if ml.proficiency else None} for ml in profile.languages.all()],
@@ -103,7 +103,7 @@ def talent_detail(profile, site, preview=False):
             "availability_notes": profile.availability_notes,
             "available_from": profile.available_from.isoformat() if profile.available_from else None,
             "followers_checked_at": profile.followers_checked_at.date().isoformat() if profile.followers_checked_at else None,
-            "intro_url": f"/api/v1/intro/{profile.intro_video.pk}" if getattr(profile, "intro_video", None) and profile.intro_video.state == "approved" else None,
+            "intro_url": f"/api/v1/intro/{profile.intro_video.pk}" if getattr(profile, "intro_video", None) and profile.intro_video.state in READY else None,
             "gallery": [_media_public(m) for m in _approved_media(profile)],
         }
     )
@@ -129,13 +129,16 @@ class MyProfileSerializer(serializers.ModelSerializer):
     class Meta:
         model = ModelProfile
         fields = [
-            "display_name", "gender", "gender_description", "home_state", "home_city", "home_area", "current_state", "current_city", "travel_preference",
+            "display_name", "gender", "gender_description", "home_state", "home_city", "home_area", "current_state", "current_city", "current_area", "travel_preference",
             "experience_level", "experience_years", "experience_notes", "height_cm", "measurements", "show_measurements",
             "appearance", "show_appearance", "bio", "skills", "availability_notes", "available_from",
             "legal_name", "date_of_birth", "session_hours", "additional_rates",
             "languages", "category_ids", "work_location_ids", "publish_consent", "session_rate",
         ]
         extra_kwargs = {"home_state": {"required": False}, "home_city": {"required": False}, "home_area": {"required": False}}
+
+    def validate_current_area(self, v):
+        return validate_no_contact(v, "Current area")
 
     def validate_bio(self, v):
         return validate_no_contact(v, "Bio")
@@ -170,14 +173,30 @@ class MyProfileSerializer(serializers.ModelSerializer):
         return out
 
     def validate(self, attrs):
+        if self.instance and self.instance.status in (ModelProfile.SUBMITTED, ModelProfile.UNDER_REVIEW,
+                                                      ModelProfile.APPROVED, ModelProfile.HIDDEN):
+            missing = {key: "This field is required." for key in (
+                "legal_name", "height_cm", "current_state", "current_city", "current_area", "home_state", "home_city"
+            ) if key in attrs and not attrs[key] and getattr(self.instance, key)}
+            if missing:
+                raise serializers.ValidationError(missing)
         state = attrs.get("current_state", getattr(self.instance, "current_state", None))
         current = attrs.get("current_city", getattr(self.instance, "current_city", None))
-        if bool(state) != bool(current) or (current and current.parent_id != state.pk):
+        if attrs.get("current_area") and not current:
+            raise serializers.ValidationError({"current_area": "Choose your current city first."})
+        if self.instance and current != self.instance.current_city and "current_area" not in attrs:
+            if self.instance.current_area and self.instance.status in (ModelProfile.SUBMITTED, ModelProfile.UNDER_REVIEW,
+                                                                     ModelProfile.APPROVED, ModelProfile.HIDDEN):
+                raise serializers.ValidationError({"current_area": "Enter the area for your new city."})
+            attrs["current_area"] = ""
+        if state and state.kind != Location.STATE:
+            raise serializers.ValidationError({"current_state": "Choose a state."})
+        if bool(state) != bool(current) or (current and (current.kind != Location.CITY or current.parent_id != state.pk)):
             raise serializers.ValidationError({"current_city": "Choose a current city in the selected state, or clear both fields."})
-        st, city, area = attrs.get("home_state"), attrs.get("home_city"), attrs.get("home_area")
+        st, city, area = (attrs.get(k, getattr(self.instance, k, None)) for k in ("home_state", "home_city", "home_area"))
         if st and st.kind != Location.STATE:
             raise serializers.ValidationError({"home_state": "Choose a state."})
-        if city and (city.kind != Location.CITY or (st and city.parent_id != st.pk)):
+        if city and (city.kind != Location.CITY or not st or city.parent_id != st.pk):
             raise serializers.ValidationError({"home_city": "Choose a city in the selected state."})
         if area and (area.kind != Location.AREA or (city and area.parent_id != city.pk)):
             raise serializers.ValidationError({"home_area": "Choose an area in the selected city."})
@@ -197,7 +216,10 @@ class MyProfileSerializer(serializers.ModelSerializer):
 
 
 def my_profile_payload(profile, site):
-    from talent.services import current_m2m, submission_problems
+    from talent.services import current_m2m, detail_problems, submission_problems
+
+    onboarding = profile.status in ("draft", "changes_requested", "rejected")
+    details = detail_problems(profile, site) if onboarding else []
 
     m2m = current_m2m(profile)
     media = list(profile.media.all())
@@ -214,6 +236,7 @@ def my_profile_payload(profile, site):
         "gender_description": profile.gender_description,
         "current_state": profile.current_state_id,
         "current_city": profile.current_city_id,
+        "current_area": profile.current_area,
         "home_state": profile.home_state_id,
         "home_city": profile.home_city_id,
         "home_area": profile.home_area_id,
@@ -253,7 +276,8 @@ def my_profile_payload(profile, site):
         "intro": intro_payload(getattr(profile, "intro_video", None)),
         "media": [my_media_payload(m) for m in media],
         "badges": [{"type": b.badge_type, "expires_at": b.expires_at, "started_at": b.started_at} for b in badges],
-        "submission_problems": submission_problems(profile, site) if profile.status in ("draft", "changes_requested", "rejected") else [],
+        "detail_problems": details,
+        "submission_problems": submission_problems(profile, site, details=details) if onboarding else [],
         "min_photos": site.min_photos_to_publish,
         "max_photos": site.max_photos,
         "max_photo_mb": site.max_photo_mb,
