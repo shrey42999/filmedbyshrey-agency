@@ -1,6 +1,7 @@
 from django import forms
 from django.contrib import admin, messages
 from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.db.models import Count, F, Q
 from django.urls import path, reverse
 from django.utils.html import format_html, format_html_join
@@ -44,27 +45,29 @@ class CategoryInline(admin.TabularInline):
 class MediaInlineForm(forms.ModelForm):
     class Meta:
         model = ProfileMedia
-        fields = ("original", "kind", "order", "is_cover", "moderation_state", "rejection_reason", "consent_confirmed")
+        fields = ("original", "kind", "order", "is_cover", "consent_confirmed")
 
     def clean(self):
         d = super().clean()
-        if not self.instance.pk and d.get("original"):
+        if not self.instance._state.adding and "original" in self.changed_data:
+            raise ValidationError("Upload a new photo instead of replacing the original.")
+        if self.instance._state.adding and d.get("original"):
             if not d.get("consent_confirmed"):
                 raise ValidationError("Confirm the model consented to publishing this photo.")
             try:
                 self._img, _ = media_lib.inspect_upload(d["original"], 25)
             except media_lib.MediaError as e:
                 raise ValidationError(str(e))
-        if d.get("moderation_state") == ProfileMedia.REJECTED and not d.get("rejection_reason"):
-            raise ValidationError("Add a rejection reason so the model knows what to fix.")
         return d
 
 
 class MediaInline(admin.TabularInline):
     model = ProfileMedia
     form = MediaInlineForm
+    can_delete = False
+    max_num = 4
     extra = 0
-    fields = ("preview", "original", "kind", "order", "is_cover", "moderation_state", "rejection_reason", "consent_confirmed", "original_link")
+    fields = ("preview", "original", "kind", "order", "is_cover", "consent_confirmed", "original_link")
     readonly_fields = ("preview", "original_link")
     verbose_name_plural = "Portfolio photos (add Filmed by Shrey shoot outputs here)"
 
@@ -166,7 +169,7 @@ class BadgeFilter(admin.SimpleListFilter):
 
 class ReviewForm(forms.Form):
     decision = forms.ChoiceField(choices=[("approved", "Approve & publish"), ("changes_requested", "Request changes"), ("rejected", "Reject")])
-    approve_pending_media = forms.BooleanField(required=False, initial=True, label="Approve the pending intro video and photos with this profile")
+    approve_pending_media = forms.BooleanField(required=False, initial=True, label="Approve pending intro video with this profile")
     message = forms.CharField(required=False, widget=forms.Textarea(attrs={"rows": 3}), label="Message to model (required for changes/reject)")
     internal_notes = forms.CharField(required=False, widget=forms.Textarea(attrs={"rows": 2}), label="Internal notes (staff only)")
 
@@ -199,15 +202,66 @@ class PendingForm(forms.Form):
     message = forms.CharField(required=False, widget=forms.Textarea(attrs={"rows": 2}), label="Message to model (required when discarding)")
 
 
+class ProfileAdminForm(forms.ModelForm):
+    class Meta:
+        model = ModelProfile
+        fields = "__all__"
+        labels = {"session_rate_paise": "Session rate (₹)", "additional_rates": "Additional rates (₹)"}
+        help_texts = {
+            "session_rate_paise": "Enter rupees, for example 25000 for ₹25,000.",
+            "additional_rates": 'Example [{"unit": "half_day", "amount": 5000}]',
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if "session_rate_paise" in self.fields:
+            self.fields["session_rate_paise"] = forms.DecimalField(
+                label="Session rate (₹)", required=False, min_value=0, max_value=100000000,
+                decimal_places=2, help_text=self.Meta.help_texts["session_rate_paise"])
+            if self.instance.session_rate_paise is not None:
+                from decimal import Decimal
+                self.initial["session_rate_paise"] = Decimal(self.instance.session_rate_paise) / 100
+        if "additional_rates" in self.fields:
+            self.initial["additional_rates"] = [
+                {"unit": rate["unit"], "amount": rate["amount_paise"] / 100}
+                for rate in self.instance.additional_rates or []
+            ]
+
+    def clean_session_rate_paise(self):
+        from core.money import rupees_to_paise
+        return rupees_to_paise(self.cleaned_data["session_rate_paise"])
+
+    def clean_additional_rates(self):
+        from core.money import rupees_to_paise
+        rates = self.cleaned_data["additional_rates"] or []
+        if not isinstance(rates, list) or len(rates) > 6:
+            raise ValidationError("Enter up to six rates.")
+        result = []
+        for rate in rates:
+            if (not isinstance(rate, dict) or not isinstance(rate.get("unit"), str) or not rate["unit"].strip()
+                    or type(rate.get("amount")) not in (int, float) or not 0 <= rate["amount"] <= 100000000):
+                raise ValidationError("Each rate needs a unit and an amount in rupees.")
+            result.append({"unit": rate["unit"], "amount_paise": rupees_to_paise(rate["amount"])})
+        return result
+
+    def clean(self):
+        data = super().clean()
+        state, city = data.get("current_state"), data.get("current_city")
+        if bool(state) != bool(city) or (city and city.parent_id != state.pk):
+            raise ValidationError("Select a current city in the selected state, or leave both blank.")
+        return data
+
+
 @admin.register(ModelProfile, site=staff_site)
 class ModelProfileAdmin(StampInlineAuthorMixin, admin.ModelAdmin):
-    list_display = ("public_id", "display_name", "status", "home_city", "followers", "badges_col", "photos_col", "edits_col", "submitted_at")
+    form = ProfileAdminForm
+    list_display = ("public_id", "display_name", "status", "current_city", "home_city", "followers", "badges_col", "photos_col", "edits_col", "submitted_at")
     list_filter = (StatusInFilter, "status", BadgeFilter, PendingFilter, FollowerFilter, "followers_status", "gender", "experience_level", "home_state")
-    list_select_related = ("home_city", "user")
+    list_select_related = ("home_city", "current_city", "user")
     search_fields = ("public_id", "display_name")  # private fields added per-permission below
     ordering = ("-submitted_at", "-created_at")
     inlines = [MediaInline, LanguageInline, CategoryInline, WorkLocationInline, BadgeInline, ReviewInline, StaffNoteInline]
-    autocomplete_fields = ("home_state", "home_city", "home_area")
+    autocomplete_fields = ("current_city", "current_state", "home_state", "home_city", "home_area")
     actions = ["approve_selected", "hide_selected", "suspend_selected"]
     action_form = ReasonActionForm
     change_form_template = "staff/modelprofile_change_form.html"
@@ -215,7 +269,6 @@ class ModelProfileAdmin(StampInlineAuthorMixin, admin.ModelAdmin):
 
     def get_queryset(self, request):
         return super().get_queryset(request).with_badges().annotate(
-            n_pending=Count("media", filter=Q(media__moderation_state="pending")),
             n_approved=Count("media", filter=Q(media__moderation_state="approved")),
         )
 
@@ -228,7 +281,7 @@ class ModelProfileAdmin(StampInlineAuthorMixin, admin.ModelAdmin):
     def get_fieldsets(self, request, obj=None):
         sets = [
             ("Status", {"fields": ("public_id", "status", "user_link", "submitted_at", "approved_at", "review_message", "pending_changes_display")}),
-            ("Client-facing profile", {"fields": ("display_name", ("gender", "gender_description"), "age_display", ("home_state", "home_city", "home_area"), "travel_preference",
+            ("Client-facing profile", {"fields": ("display_name", ("gender", "gender_description"), "age_display", ("home_state", "home_city", "home_area"), ("current_state", "current_city"), "travel_preference",
                                                    ("experience_level", "experience_years"), "experience_notes", ("height_cm", "measurements", "show_measurements"),
                                                    ("appearance", "show_appearance"), "bio", "skills", ("availability_notes", "available_from"))}),
             ("Instagram reach (only the approved count is client-facing)", {"fields": (("followers_reported", "instagram_followers"), ("followers_status", "followers_checked_at"))}),
@@ -272,18 +325,12 @@ class ModelProfileAdmin(StampInlineAuthorMixin, admin.ModelAdmin):
                     if is_new and hasattr(f, "_img"):
                         inst.uploaded_by_staff = True
                         media_lib.make_derivatives(inst, f._img)
-                    old_state = None if is_new else ProfileMedia.objects.filter(pk=inst.pk).values_list("moderation_state", flat=True).first()
-                    inst.save()
-                    if inst.moderation_state != old_state or is_new:
-                        if inst.moderation_state == ProfileMedia.APPROVED:
-                            services.approve_media(inst, request.user, request)
-                        elif inst.moderation_state == ProfileMedia.REJECTED:
-                            services.reject_media(inst, request.user, inst.rejection_reason, request)
+                    if is_new:
+                        services.save_photo(inst)
+                    else:
+                        inst.save()
                     if inst.is_cover:
                         ProfileMedia.objects.filter(model=inst.model).exclude(pk=inst.pk).update(is_cover=False)
-            for obj in formset.deleted_objects:
-                media_lib.delete_all_files(obj)
-                obj.delete()
             return
         super().save_formset(request, form, formset, change)
 
@@ -306,7 +353,7 @@ class ModelProfileAdmin(StampInlineAuthorMixin, admin.ModelAdmin):
 
     @admin.display(description="Photos")
     def photos_col(self, o):
-        return f"{o.n_approved} ok / {o.n_pending} pending"
+        return o.n_approved
 
     @admin.display(description="Edits", boolean=True)
     def edits_col(self, o):
@@ -353,15 +400,25 @@ class ModelProfileAdmin(StampInlineAuthorMixin, admin.ModelAdmin):
             messages.error(request, "You don't have permission to review profiles.")
             return self.response_post_save_change(request, obj)
         probs = services.submission_problems(obj)
-        details = [("Status", obj.get_status_display()), ("Photos", f"{obj.media.filter(moderation_state='approved').count()} approved, {obj.media.filter(moderation_state='pending').count()} pending"),
+        details = [("Status", obj.get_status_display()), ("Photos", obj.media.filter(moderation_state="approved").count()),
                    ("Checklist", "\n".join(probs) if probs else "Complete")]
 
+        @transaction.atomic
         def handle(form):
             d = form.cleaned_data
-            services.review_profile(obj, d["decision"], request.user, d["message"], d["internal_notes"], d["approve_pending_media"], request)
+            profile = ModelProfile.objects.select_for_update().get(pk=obj.pk)
+            if profile.status != obj.status:
+                raise ValidationError("The profile status changed. Reload before reviewing.")
+            if profile.status == ModelProfile.DRAFT and d["decision"] == "approved":
+                profile = services.submit_for_review(profile, request.user, request, immediate_review=True)
+            services.review_profile(profile, d["decision"], request.user, d["message"], d["internal_notes"], d["approve_pending_media"], request)
             return f"Profile {obj.public_id}: {d['decision'].replace('_', ' ')}."
 
-        return run_action_form(request, self, obj, ReviewForm, f"Review {obj.public_id}", handle, details=details, submit_label="Save decision")
+        intro = ""
+        if obj.status == ModelProfile.DRAFT:
+            intro = "Approve & publish submits this draft and publishes it in one step if the checklist is complete. The intro video is optional."
+        return run_action_form(request, self, obj, ReviewForm, f"Review {obj.public_id}", handle,
+                               intro=intro, details=details, submit_label="Save decision")
 
     def visibility_view(self, request, pk):
         obj = get_obj(self, pk)
@@ -437,7 +494,7 @@ class ModelProfileAdmin(StampInlineAuthorMixin, admin.ModelAdmin):
         return run_action_form(request, self, obj, PendingForm, f"Pending edits – {obj.public_id}", handle, details=details)
 
     # ----- bulk actions
-    @admin.action(description="Approve & publish selected (approves pending photos)")
+    @admin.action(description="Approve & publish selected")
     def approve_selected(self, request, qs):
         if not has_perm(request.user, "models_review"):
             return messages.error(request, "Permission required.")
@@ -473,13 +530,12 @@ class ModelProfileAdmin(StampInlineAuthorMixin, admin.ModelAdmin):
 
 @admin.register(ProfileMedia, site=staff_site)
 class ProfileMediaAdmin(admin.ModelAdmin):
-    """Photo moderation queue."""
+    """Read-only profile gallery."""
 
-    list_display = ("preview", "model_link", "kind", "moderation_state", "rejection_reason", "uploaded_by_staff", "created_at")
-    list_filter = ("moderation_state", "kind", "uploaded_by_staff")
+    list_display = ("preview", "model_link", "kind", "uploaded_by_staff", "created_at")
+    list_filter = ("kind", "uploaded_by_staff")
     search_fields = ("model__public_id",)
-    actions = ["approve", "reject"]
-    action_form = ReasonActionForm
+    actions = None
     list_per_page = 40
 
     def has_add_permission(self, request):
@@ -492,11 +548,7 @@ class ProfileMediaAdmin(admin.ModelAdmin):
         return has_perm(request.user, "models_review")
 
     def has_delete_permission(self, request, obj=None):
-        return has_perm(request.user, "models_review")
-
-    def delete_model(self, request, obj):
-        media_lib.delete_all_files(obj)
-        super().delete_model(request, obj)
+        return False
 
     def get_queryset(self, request):
         return super().get_queryset(request).select_related("model")
@@ -508,21 +560,6 @@ class ProfileMediaAdmin(admin.ModelAdmin):
     @admin.display(description="Model")
     def model_link(self, m):
         return format_html('<a href="{}">{}</a>', reverse("admin:talent_modelprofile_change", args=[m.model_id]), m.model.public_id)
-
-    @admin.action(description="Approve selected photos")
-    def approve(self, request, qs):
-        for m in qs:
-            services.approve_media(m, request.user, request)
-        messages.success(request, f"Approved {qs.count()} photo(s).")
-
-    @admin.action(description="Reject selected photos (enter reason)")
-    def reject(self, request, qs):
-        reason = request.POST.get("reason", "").strip()
-        if not reason:
-            return messages.error(request, "Enter a rejection reason (e.g. 'Contains a phone number / Instagram handle').")
-        for m in qs:
-            services.reject_media(m, request.user, reason, request)
-        messages.success(request, "Rejected.")
 
 
 @admin.register(ModelBadge, site=staff_site)

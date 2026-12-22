@@ -29,6 +29,10 @@ function csrf(): string {
   return m ? decodeURIComponent(m[1]) : "";
 }
 
+// Per-page identity stops stale tabs writing to a different assisted profile.
+let assistedAccount = "";
+export function accessAccount() { return assistedAccount; }
+
 let csrfReady: Promise<void> | null = null;
 async function ensureCsrf() {
   if (csrf()) return;
@@ -40,6 +44,7 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
   const method = opts.method || (opts.body || opts.form ? "POST" : "GET");
   const headers: Record<string, string> = { Accept: "application/json" };
   if (method !== "GET") {
+    if (assistedAccount) headers["X-Assist-Account"] = assistedAccount;
     await ensureCsrf();
     headers["X-CSRFToken"] = csrf();
   }
@@ -58,6 +63,7 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
     data = null;
   }
   if (!res.ok) throw new ApiError(res.status, data);
+  if (path === "/auth/me") assistedAccount = data?.assisted ? data.id : "";
   return data as T;
 }
 

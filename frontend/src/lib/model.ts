@@ -1,5 +1,6 @@
 export type MyMedia = { id: string; preview_url: string; thumb_url: string; moderation_state: "pending" | "approved" | "rejected"; rejection_reason: string; is_cover: boolean; order: number; kind: string };
 export type MyProfile = {
+  current_state: number | null; current_city: number | null;
   intro: {state: "processing" | "failed" | "pending" | "approved" | "rejected"; url: string | null} | null;
   public_id: string; status: string; status_label: string; review_message: string; pending_changes: string[]; is_live: boolean;
   display_name: string; gender: string; gender_description: string; home_state: number | null; home_city: number | null; home_area: number | null;
@@ -20,7 +21,7 @@ export const STATUS_TONE: Record<string, "neutral" | "good" | "warn" | "bad" | "
 
 export const STATUS_HELP: Record<string, string> = {
   draft: "Complete your profile and submit it for review when you're ready.",
-  submitted: "Thanks! Our team will review your profile and photos.",
+  submitted: "Thanks! Our team will review your profile.",
   under_review: "Our team is reviewing your profile now.",
   approved: "Your profile is live. Brands can find you and enquire through the agency.",
   changes_requested: "We need a few changes before your profile can go live.",

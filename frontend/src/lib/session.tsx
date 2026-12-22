@@ -4,6 +4,7 @@ import { api } from "./api";
 
 export type Me = {
   authenticated: boolean;
+  assisted?: boolean;
   id?: string;
   email?: string;
   phone?: string;

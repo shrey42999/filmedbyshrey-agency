@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import IntroVideo from "@/components/IntroVideo";
-import { api } from "@/lib/api";
+import { api, accessAccount } from "@/lib/api";
 import { useApi } from "@/lib/session";
 import { MyMedia, MyProfile } from "@/lib/model";
 import { Alert, Button, Card, Checkbox, Empty, Spinner, StatusPill } from "@/components/ui";
@@ -21,6 +21,7 @@ function upload(files: File[], kind: string, onProgress: (p: number) => void): P
     const xhr = new XMLHttpRequest();
     xhr.open("POST", "/api/v1/model/me/media");
     xhr.withCredentials = true;
+    if (accessAccount()) xhr.setRequestHeader("X-Assist-Account", accessAccount());
     xhr.setRequestHeader("X-CSRFToken", csrf());
     xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(Math.round((e.loaded / e.total) * 100));
     xhr.onload = () => {
@@ -53,7 +54,7 @@ export default function Photos() {
 
   if (loading || !p) return <Spinner />;
   const usable = media.filter((m) => m.moderation_state !== "rejected").length;
-  const room = p.max_photos - usable;
+  const room = Math.max(0, p.max_photos - usable);
 
   function pick(list: FileList | null) {
     if (!list) return;
@@ -78,7 +79,7 @@ export default function Photos() {
       const res = await upload(queue.map((q) => q.file), kind, setProgress);
       setMedia((m) => [...m, ...res.created]);
       setErrors(res.errors.map((e) => `${e.file}: ${e.error}`));
-      if (res.created.length) setNotice(`${res.created.length} photo${res.created.length > 1 ? "s" : ""} uploaded and waiting for review.`);
+      if (res.created.length) setNotice(`${res.created.length} photo${res.created.length > 1 ? "s" : ""} uploaded.`);
       setQueue([]);
       setConsent(false);
     } catch (e: any) {
@@ -114,12 +115,12 @@ export default function Photos() {
     <div>
       <h1 className="text-[36px]">Photos &amp; video</h1>
       <IntroVideo profile={p} />
-      <p className="mt-6 max-w-2xl text-muted">Add at least {p.min_photos}: a clear headshot, a full-length shot and another look. Up to {p.max_photos} photos, {p.max_photo_mb} MB each. Every photo is reviewed before brands can see it.</p>
+      <p className="mt-6 max-w-2xl text-muted">Upload {p.min_photos} to {p.max_photos} photos, up to {p.max_photo_mb} MB each. Start with a clear headshot. Photos appear as soon as your profile goes live. New photos on a live profile appear immediately.</p>
 
       <Card className="mt-6">
         <h2 className="text-xl">Add photos</h2>
         <ul className="mt-2 list-disc pl-5 text-[14px] text-muted">
-          <li>No phone numbers, Instagram handles, watermarks or logos in the photo — these will be rejected.</li>
+          <li>No phone numbers, Instagram handles, watermarks or logos in the photo.</li>
           <li>Location data is removed from the published copy automatically.</li>
         </ul>
         <div
@@ -131,7 +132,7 @@ export default function Photos() {
           <p className="text-sm text-muted">or</p>
           <Button type="button" variant="outline" size="sm" className="mt-2" onClick={() => input.current?.click()} disabled={room <= 0}>Choose files</Button>
           <input ref={input} type="file" accept="image/jpeg,image/png,image/webp" multiple hidden onChange={(e) => { pick(e.target.files); e.target.value = ""; }} />
-          {room <= 0 && <p className="mt-2 text-sm text-studio">You've reached the {p.max_photos}-photo limit. Delete a photo to add another.</p>}
+          {room <= 0 && <p className="mt-2 text-sm text-studio">You've reached the {p.max_photos}-photo limit. You can upload again when you have fewer than {p.max_photos} photos.</p>}
         </div>
         {queue.length > 0 && (
           <div className="mt-5">
@@ -152,7 +153,7 @@ export default function Photos() {
                 </select>
               </label>
             </div>
-            <div className="mt-4"><Checkbox checked={consent} onChange={setConsent} label="I own these photos (or have permission) and consent to the agency showing approved versions to brands." /></div>
+            <div className="mt-4"><Checkbox checked={consent} onChange={setConsent} label="I own these photos (or have permission) and consent to the agency showing these photos to brands." /></div>
             <div className="mt-4 flex items-center gap-3">
               <Button onClick={send} disabled={!consent || progress !== null}>{progress !== null ? `Uploading ${progress}%` : `Upload ${queue.length} photo${queue.length > 1 ? "s" : ""}`}</Button>
               {progress !== null && <div className="h-2 w-40 overflow-hidden rounded-full bg-cloud"><div className="h-full bg-studio transition-all" style={{ width: `${progress}%` }} /></div>}
@@ -175,7 +176,7 @@ export default function Photos() {
                 <img src={m.thumb_url} alt={`Your photo ${i + 1}`} className={`aspect-[4/5] w-full rounded-2xl object-cover ${m.moderation_state === "rejected" ? "opacity-40" : ""}`} />
                 <div className="absolute left-2 top-2 flex gap-1">
                   {m.is_cover && <StatusPill tone="info">Cover</StatusPill>}
-                  <StatusPill tone={m.moderation_state === "approved" ? "good" : m.moderation_state === "rejected" ? "bad" : "warn"}>{m.moderation_state === "pending" ? "In review" : m.moderation_state === "approved" ? "Approved" : "Rejected"}</StatusPill>
+                  {m.moderation_state === "rejected" && <StatusPill tone="bad">Rejected</StatusPill>}
                 </div>
               </div>
               {m.rejection_reason && <p className="mt-2 text-[13px] text-studio">{m.rejection_reason}</p>}
@@ -188,7 +189,7 @@ export default function Photos() {
                   <button onClick={() => move(i, 1)} disabled={i === media.length - 1} aria-label="Move later" className="rounded-full px-2 py-1 hover:bg-cloud disabled:opacity-30">→</button>
                 </div>
                 {!m.is_cover && m.moderation_state !== "rejected" && <button onClick={() => setCover(m.id)} className="font-semibold underline">Make cover</button>}
-                <button onClick={() => remove(m.id)} className="text-studio hover:underline">Delete</button>
+                {usable === 1 && m.moderation_state !== "rejected" && ["submitted", "under_review", "approved", "hidden"].includes(p.status) ? <span>Upload another photo before deleting this one.</span> : <button onClick={() => remove(m.id)} className="text-studio hover:underline">Delete</button>}
               </div>
             </li>
           ))}

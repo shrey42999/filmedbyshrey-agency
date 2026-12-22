@@ -11,7 +11,7 @@ from casting.models import Gig, GigApplication
 from core.audit import audit
 from core.moderation import validate_no_contact
 from core.permissions import IsClient, IsModel
-from talent.models import IntroVideo, ModelProfile
+from talent.models import ModelProfile
 
 
 class GigSerializer(serializers.ModelSerializer):
@@ -88,8 +88,6 @@ class Apply(APIView):
         if gig.closed or gig.deadline < timezone.localdate():
             return Response({"detail": "Applications have closed."}, status=409)
         model = get_object_or_404(ModelProfile, user=request.user)
-        if not IntroVideo.objects.filter(model=model, state__in=("pending", "approved")).exists():
-            return Response({"detail": "Add your intro video in Photos & video and wait for processing before applying."}, status=400)
         application, created = GigApplication.objects.get_or_create(gig=gig, model=model)
         if created:
             audit(request.user, "gig:apply", application, request=request)

@@ -15,7 +15,7 @@ const BRAND = [
 const MODEL = [
   ["Register for free", "Sign up with your email and mobile. Model registration is for adults (18+)."],
   ["Build your profile", "Add your cities, languages, categories, experience, private rate and follower count."],
-  ["Add photos and an introduction", "Upload three photos and one required intro video of up to 60 seconds."],
+  ["Add photos and an introduction", "Upload three or four photos. You can also add one optional intro video of up to 60 seconds."],
   ["Submit for review", "Our team checks your details and photos before your profile goes live."],
   ["Find gigs", "Review requirements and apply. Brands can see your application once your profile is live."],
   ["Get booked through us", "When a brand is interested, we contact you privately with the details and ask for your consent."],

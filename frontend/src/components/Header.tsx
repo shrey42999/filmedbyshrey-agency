@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
+import { api } from "@/lib/api";
 import { useSession } from "@/lib/session";
 
 const NAV = [
@@ -24,12 +25,22 @@ export function Logo({ name }: { name: string }) {
 export default function Header() {
   const { me, site, logout } = useSession();
   const path = usePathname();
-  const links = [
+  const [exitError, setExitError] = useState(false);
+  async function stopAccess() {
+    try {
+      await api("/auth/assist/stop", { method: "POST" });
+      window.location.replace("/staff/accounts/user/");
+    } catch {
+      setExitError(true);
+    }
+  }
+  const links = me?.assisted ? [] : [
     ...(me?.role === "client" ? [
       { href: "/talent", label: "Find models" }, { href: "/brand/gigs", label: "My gigs" },
     ] : me?.role === "model" ? [
-      { href: "/model/gigs", label: "Find gigs" }, { href: "/packages", label: "Portfolio shoots" },
+      { href: "/model/gigs", label: "Find gigs" },
     ] : []),
+    { href: "/packages", label: "Portfolio shoots" },
     ...NAV,
   ];
   const [open, setOpen] = useState(false);
@@ -56,6 +67,13 @@ export default function Header() {
   ] : [];
   return (
     <header className="sticky top-0 z-40 border-b border-line/70 bg-white/90 backdrop-blur">
+      {me?.assisted && (
+        <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-1 bg-ink px-4 py-2 text-sm text-white">
+          <span>Admin access · Editing <strong className="break-all">{me.email}</strong></span>
+          <button className="rounded-full bg-white px-4 py-1 font-semibold text-ink" onClick={stopAccess}>Return to admin</button>
+          {exitError && <span role="alert">Couldn’t end access. Reload and try again.</span>}
+        </div>
+      )}
       <div className="mx-auto flex h-16 max-w-[1240px] items-center justify-between gap-4 px-5">
         <Logo name={site?.agency_name || "Agency"} />
         <nav className="hidden items-center gap-1 lg:flex" aria-label="Main">
@@ -77,13 +95,13 @@ export default function Header() {
               </button>
               {acct && (
                 <div className="absolute right-0 mt-2 w-60 rounded-2xl border border-line bg-white p-2 shadow-[0_18px_50px_-20px_rgba(35,39,43,.35)]">
-                  {portal.map((p) => (
+                  {portal.filter(p => !me?.assisted || ["/model/profile", "/model/photos", "/brand/company"].includes(p.href)).map((p) => (
                     <Link key={p.href} href={p.href} className="block rounded-xl px-3 py-2 text-sm hover:bg-cloud">{p.label}</Link>
                   ))}
                   <Link href="/notifications" className="flex justify-between rounded-xl px-3 py-2 text-sm hover:bg-cloud">
                     Notifications {!!me.unread_notifications && <span className="rounded-full bg-studio px-2 text-[12px] text-white">{me.unread_notifications}</span>}
                   </Link>
-                  <button onClick={logout} className="block w-full rounded-xl px-3 py-2 text-left text-sm hover:bg-cloud">Sign out</button>
+                  <button onClick={me?.assisted ? stopAccess : logout} className="block w-full rounded-xl px-3 py-2 text-left text-sm hover:bg-cloud">{me?.assisted ? "Return to admin" : "Sign out"}</button>
                 </div>
               )}
             </div>

@@ -28,8 +28,8 @@ export default function Footer() {
           <p className="text-sm font-semibold text-white">For models</p>
           <ul className="mt-3 space-y-2 text-sm">
             {!me?.authenticated && <li><Link href="/register/model" className="hover:text-white">Register as a model</Link></li>}
-            {me?.role === "model" && <>
               <li><Link href="/packages" className="hover:text-white">Portfolio shoot packages</Link></li>
+            {me?.role === "model" && <>
               <li><Link href="/model/gigs" className="hover:text-white">Find gigs</Link></li>
             </>}
             <li><Link href="/faq" className="hover:text-white">FAQ</Link></li>

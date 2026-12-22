@@ -11,6 +11,7 @@ from core.staff_site import staff_site
 
 @admin.register(SiteSettings, site=staff_site)
 class SiteSettingsAdmin(admin.ModelAdmin):
+    readonly_fields = ("min_photos_to_publish", "max_photos")
     fieldsets = (
         ("Agency", {"fields": ("agency_name", "tagline", "photography_partner", ("support_email", "support_phone", "whatsapp_number"), "office_city", "hero_image", "hero_image_alt")}),
         ("Directory & privacy policies", {"fields": ("display_name_mode", "price_visibility", "agency_markup_percent", "appearance_filter_enabled")}),

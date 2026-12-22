@@ -1,9 +1,14 @@
 "use client";
+import { useSession } from "@/lib/session";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 export default function PortalNav({ items }: { items: { href: string; label: string }[] }) {
   const path = usePathname();
+  const { me } = useSession();
+  if (me?.assisted) {
+    items = items.filter(i => ["/model/profile", "/model/photos", "/model/preview", "/brand/company"].includes(i.href));
+  }
   return (
     <nav aria-label="Account" className="-mx-5 mb-8 overflow-x-auto border-b border-line px-5 lg:mx-0 lg:mb-0 lg:border-0 lg:px-0">
       <ul className="flex gap-1 lg:flex-col">

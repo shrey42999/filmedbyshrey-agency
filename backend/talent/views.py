@@ -24,7 +24,7 @@ def public_queryset():
     return (
         ModelProfile.objects.publicly_visible()
         .with_badges()
-        .select_related("home_city", "home_state", "home_area", "user")
+        .select_related("current_city", "current_state", "home_city", "home_state", "home_area", "user")
         .prefetch_related(
             Prefetch("categories", queryset=ModelCategory.objects.select_related("category")),
             Prefetch("languages", queryset=ModelLanguage.objects.select_related("language")),
@@ -120,12 +120,10 @@ class MyProfileView(APIView):
         # Model may not change DOB after approval without staff (age is client-facing).
         if p.status in services.LIVE_LIKE and "date_of_birth" in d and d["date_of_birth"] != p.date_of_birth:
             return Response({"date_of_birth": ["Contact the agency to correct your date of birth."]}, status=400)
-        if "home_state" in d:
-            d["home_state_id"] = d.pop("home_state").pk if d.get("home_state") else None
-        if "home_city" in d:
-            d["home_city_id"] = d.pop("home_city").pk if d.get("home_city") else None
-        if "home_area" in d:
-            d["home_area_id"] = d.pop("home_area").pk if d.get("home_area") else None
+        for field in ("current_state", "current_city", "home_state", "home_city", "home_area"):
+            if field in d:
+                location = d.pop(field)
+                d[field + "_id"] = location.pk if location else None
         pending = services.update_profile(p, d, m2m, request.user, request)
         p.refresh_from_db()
         if consent is False and p.status == ModelProfile.APPROVED:
@@ -239,7 +237,7 @@ class MyMediaView(APIView):
             m = ProfileMedia(model=p, order=next_order, kind=request.data.get("kind") if request.data.get("kind") in dict(ProfileMedia.KINDS) and request.data.get("kind") != "portfolio_shoot" else "look", consent_confirmed=True)
             m.original.save(f"x.{_fmt.lower()}", f, save=False)
             media_lib.make_derivatives(m, img)
-            m.save()
+            services.save_photo(m)
             next_order += 1
             created.append(m)
         if created:
@@ -266,13 +264,15 @@ class MyMediaItemView(APIView):
             m.save(update_fields=["kind"])
         return Response(my_media_payload(m))
 
+    @transaction.atomic
     def delete(self, request, media_id):
-        m = self._get(request, media_id)
-        if m.uploaded_by_staff and m.moderation_state == ProfileMedia.APPROVED:
-            # Agency-delivered shoot photos: model can hide them by asking the agency, but deleting is still allowed (consent).
-            pass
+        profile = ModelProfile.objects.select_for_update().get(pk=_my_profile(request).pk)
+        m = get_object_or_404(profile.media, pk=media_id)
+        if (profile.status in (ModelProfile.SUBMITTED, ModelProfile.UNDER_REVIEW, ModelProfile.APPROVED, ModelProfile.HIDDEN)
+                and m.moderation_state != ProfileMedia.REJECTED
+                and not profile.media.exclude(pk=m.pk).exclude(moderation_state=ProfileMedia.REJECTED).exists()):
+            return Response({"detail": "Upload another photo before deleting the last one."}, status=400)
         was_cover = m.is_cover
-        profile = m.model
         media_lib.delete_all_files(m)
         m.delete()
         if was_cover:

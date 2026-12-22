@@ -14,7 +14,7 @@ from core.moderation import find_contact_details
 from core.notify import notify, notify_agency
 from core.permissions import IsModel
 from core.views import SubmitThrottle
-from portfolio.models import PortfolioEnquiry, PortfolioPackage
+from portfolio.models import PortfolioEnquiry, PortfolioPackage, PortfolioPage, ShootCategory
 from talent.media import MediaError, inspect_upload
 from talent.models import ModelProfile
 
@@ -30,15 +30,26 @@ def package_payload(p):
 
 
 class PackageListView(APIView):
-    permission_classes = [IsModel]
+    permission_classes = []
 
     def get(self, request):
         qs = PortfolioPackage.objects.filter(is_active=True).prefetch_related("images")
-        return Response({"results": [package_payload(p) for p in qs], "featured_policy_text": SiteSettings.get().featured_policy_text})
+        categories = ShootCategory.objects.filter(is_active=True).prefetch_related("photos")
+        return Response({
+            "results": [package_payload(p) for p in qs],
+            "page": PortfolioPage.objects.values("title", "introduction", "gallery_title", "gallery_intro").first(),
+            "categories": [
+                {"id": cat.pk, "name": cat.name,
+                 "photos": [{"id": photo.pk, "url": photo.image.url, "order": photo.sort_order}
+                            for photo in cat.photos.all() if photo.is_active and photo.rights_confirmed]}
+                for cat in categories
+            ],
+            "featured_policy_text": SiteSettings.get().featured_policy_text,
+        })
 
 
 class PackageDetailView(APIView):
-    permission_classes = [IsModel]
+    permission_classes = []
 
     def get(self, request, slug):
         p = get_object_or_404(PortfolioPackage.objects.prefetch_related("images"), slug=slug, is_active=True)

@@ -12,6 +12,9 @@ def client_ip(request):
 
 
 def audit(actor, action, obj=None, changes=None, reason="", request=None):
+    if getattr(request, "assisting_admin", None):
+        actor = request.assisting_admin
+        changes = {**(changes or {}), "assisted_account": str(request.user.pk)}
     kwargs = {}
     if obj is not None:
         kwargs["content_type"] = ContentType.objects.get_for_model(obj.__class__)

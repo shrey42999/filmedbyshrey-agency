@@ -65,7 +65,7 @@ def enqueue(pk):
         fail(pk)
 
 
-def transcode(pk):
+def transcode(pk, *, retry=False):
     video = IntroVideo.objects.filter(pk=pk, state="processing").first()
     if not video:
         return
@@ -73,17 +73,21 @@ def transcode(pk):
         with tempfile.TemporaryDirectory() as folder:
             output = Path(folder) / "intro.mp4"
             # Fit either orientation without stretching the image or upscaling.
+            # Bound encoder buffering on the small server. A timeout gets one
+            # lower-frame-rate attempt while the private input is still present.
+            fps = 15 if retry else 24
             scale = ("scale=w='min(iw,if(gte(iw,ih),1280,720))':"
                      "h='min(ih,if(gte(iw,ih),720,1280))':"
-                     "force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1,fps=30")
+                     f"force_original_aspect_ratio=decrease:force_divisible_by=2:flags=fast_bilinear,setsar=1,fps={fps}")
             subprocess.run([
                 "ffmpeg", "-nostdin", "-v", "error", "-xerror", "-filter_threads", "1",
                 "-threads", "1", *INPUT, "-i", video.file.path, "-map", "0:V:0", "-map", "0:a:0?",
                 "-map_metadata", "-1", "-map_chapters", "-1", "-t", "60", "-vf", scale,
-                "-c:v", "libx264", "-threads", "1", "-preset", "veryfast", "-crf", "24",
+                "-c:v", "libx264", "-threads", "1", "-preset", "ultrafast", "-tune", "zerolatency",
+                "-crf", "25",
                 "-maxrate", "2200k", "-bufsize", "4400k", "-pix_fmt", "yuv420p",
                 "-c:a", "aac", "-ac", "2", "-b:a", "96k", "-movflags", "+faststart", str(output),
-            ], check=True, timeout=300, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            ], check=True, timeout=300 if retry else 240, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             inspect(output)
             with transaction.atomic():
                 row = IntroVideo.objects.select_for_update().filter(pk=pk, state="processing").first()
@@ -94,6 +98,12 @@ def transcode(pk):
                 row.state = "pending"
                 row.save()
                 transaction.on_commit(lambda: video.file.delete(save=False), robust=True)
+    except subprocess.TimeoutExpired:
+        if not retry:
+            log.warning("Retrying intro %s with reduced frame rate", pk)
+            return transcode(pk, retry=True)
+        log.exception("Intro %s timed out twice", pk)
+        fail(pk)
     except Exception:
         log.exception("Failed to encode intro video %s", pk)
         fail(pk)
@@ -151,8 +161,6 @@ class MyIntro(APIView):
     @transaction.atomic
     def delete(self, request):
         profile = get_object_or_404(ModelProfile.objects.select_for_update(), user=request.user)
-        if profile.status not in ("draft", "changes_requested", "rejected"):
-            return Response({"detail": "An intro is required. Upload a replacement instead."}, status=409)
         video = get_object_or_404(IntroVideo, model=profile)
         audit(request.user, "intro:delete", video, request=request)
         video.delete()

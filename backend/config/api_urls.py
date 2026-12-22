@@ -1,11 +1,11 @@
 from django.urls import path
 
-from accounts import views as acc
+from accounts import assist, views as acc
 from casting import gigs, views as cast
 from catalog.views import CatalogView
 from core import staff_api as staff
 from core import views as core
-from portfolio import views as port
+from portfolio import editor, views as port
 from talent import video, views as tal
 
 urlpatterns = [
@@ -15,6 +15,7 @@ urlpatterns = [
     path("contact", core.ContactView.as_view()),
     path("reports", core.ReportView.as_view()),
     path("notifications", core.NotificationsView.as_view()),
+    path("auth/assist/stop", assist.stop),
     # auth
     path("auth/csrf", acc.CsrfView.as_view()),
     path("auth/me", acc.MeView.as_view()),
@@ -34,6 +35,7 @@ urlpatterns = [
     path("talent", tal.TalentListView.as_view()),
     path("talent/featured", tal.FeaturedView.as_view()),
     path("talent/<str:public_id>", tal.TalentDetailView.as_view()),
+    path("portfolio-editor", editor.Editor.as_view()),
     path("packages", port.PackageListView.as_view()),
     path("packages/<slug:slug>", port.PackageDetailView.as_view()),
     path("intro/<uuid:pk>", video.PlayIntro.as_view()),

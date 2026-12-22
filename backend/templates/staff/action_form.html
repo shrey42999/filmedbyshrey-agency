@@ -10,7 +10,7 @@
 <video controls playsinline preload="metadata" style="width:100%;max-height:420px;background:#111" src="/api/v1/intro/{{ obj.intro_video.pk }}"></video>
 {% else %}<p>{{ obj.intro_video.get_state_display|default:"Missing" }}</p>{% endif %}
 <div class="photos">
-{% for photo in obj.media.all %}<a href="{% url 'admin:staff_file' 'media' photo.pk %}" target="_blank" rel="noopener"><img src="{% url 'admin:staff_file' 'media' photo.pk %}" alt="{{ photo.get_kind_display }}">{{ photo.get_moderation_state_display }}</a>{% endfor %}
+{% for photo in obj.media.all %}<a href="{% url 'admin:staff_file' 'media' photo.pk %}" target="_blank" rel="noopener"><img src="{% url 'admin:staff_file' 'media' photo.pk %}" alt="{{ photo.get_kind_display }}">{{ photo.get_kind_display }}</a>{% endfor %}
 </div>{% endif %}
 <form method="post" enctype="multipart/form-data">{% csrf_token %}{{ form.as_p }}
 <div class="submit-row"><input type="submit" class="default" value="{{ submit_label|default:'Save' }}"> <a href="{{ back_url }}" class="button">Cancel</a></div></form>

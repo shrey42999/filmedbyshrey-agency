@@ -128,7 +128,10 @@ class CsrfView(APIView):
 @method_decorator(ensure_csrf_cookie, name="dispatch")
 class MeView(APIView):
     def get(self, request):
-        return Response(me_payload(request.user))
+        data = me_payload(request.user)
+        if getattr(request, "assisting_admin", None):
+            data["assisted"] = True
+        return Response(data)
 
 
 class RegisterView(APIView):

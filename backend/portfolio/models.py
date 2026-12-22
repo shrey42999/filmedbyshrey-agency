@@ -6,7 +6,7 @@ from django.db.models import Q
 
 from core.models import TimeStamped
 from core.refs import make_ref
-from core.storage import RandomName, public_storage
+from core.storage import RandomName, public_storage, private_storage
 
 
 class PortfolioPackage(TimeStamped):
@@ -129,3 +129,44 @@ class PortfolioEnquiry(TimeStamped):
             self.package_snapshot = self.package.snapshot()
             self.price_paise_snapshot = self.package.price_paise
         super().save(*args, **kwargs)
+
+
+class PortfolioPage(models.Model):
+    title = models.CharField(max_length=140)
+    introduction = models.TextField(blank=True)
+    gallery_title = models.CharField(max_length=100, default="My work")
+    gallery_intro = models.TextField(blank=True)
+
+    def __str__(self):
+        return self.title
+
+
+class ShootCategory(models.Model):
+    name = models.CharField(max_length=80, unique=True)
+    description = models.TextField(blank=True)
+    sort_order = models.PositiveIntegerField(default=0)
+    is_active = models.BooleanField(default=True, verbose_name="Show on portfolio")
+
+    class Meta:
+        ordering = ["sort_order", "pk"]
+        verbose_name_plural = "Shoot categories"
+
+    def __str__(self):
+        return self.name
+
+
+class ShootPhoto(models.Model):
+    original = models.FileField(storage=private_storage, upload_to=RandomName("work-originals"), blank=True, editable=False)
+    category = models.ForeignKey(ShootCategory, on_delete=models.CASCADE, related_name="photos")
+    image = models.ImageField(storage=public_storage, upload_to=RandomName("work"), max_length=300,
+                              help_text="JPEG, PNG or WebP. Use the Portfolio editor for large uploads.")
+    caption = models.CharField(max_length=180, blank=True)
+    sort_order = models.PositiveIntegerField(default=0)
+    rights_confirmed = models.BooleanField(help_text="I have permission to publish this photo, including guardian consent for minors.")
+    is_active = models.BooleanField(default=True, verbose_name="Show on portfolio")
+
+    class Meta:
+        ordering = ["sort_order", "pk"]
+
+    def __str__(self):
+        return self.caption or str(self.category)

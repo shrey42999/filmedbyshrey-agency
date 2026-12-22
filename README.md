@@ -39,9 +39,9 @@ A managed modeling and casting agency website built from the SRS (v1.0, 16 Dec 2
 - **Brand-only talent directory**, with filters for work city, language, category, age, height and Instagram followers.
 - **Model portal**: profile, photos, private rate, follower count, Filmed by Shrey shoot requests and bookings.
 - **Brand portal**: shortlist, campaign enquiries, accepting quotes, bookings, payments and contracts.
-- **Intro videos** are required for profile submission and gig applications. Upload one MP4 or MOV of up to 50 MB and 60 seconds under Photos & video. Staff review the private 720p copy before brands can see it. Local development and tests require FFmpeg and ffprobe. Docker includes both.
+- **Intro videos** are optional. Models need one to four photos. Photos appear automatically on live profiles. Upload one MP4 or MOV of up to 50 MB and 60 seconds under Photos & video. Staff review the private 720p copy before brands can see it. Local development and tests require FFmpeg and ffprobe. Docker includes both.
 - **Gigs** at `/brand/gigs` and `/model/gigs`. Brands publish briefs, review live applicant profiles and close calls. Models browse and apply once per gig. Only models can access portfolio packages.
-- **Staff portal** at `/staff/`, with email and password sign-in. It covers the review queue, photo moderation, badges, the enquiry CRM, quotes, bookings, payments, payouts, contracts, packages, settings and the audit log.
+- **Staff portal** at `/staff/`, with email and password sign-in. It covers the review queue, profile galleries, badges, the enquiry CRM, quotes, bookings, payments, payouts, contracts, packages, settings and the audit log.
 
 | Layer | Tech |
 |---|---|

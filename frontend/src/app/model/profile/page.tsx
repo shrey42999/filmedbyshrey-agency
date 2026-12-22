@@ -56,7 +56,7 @@ function Editor() {
       const num = (v: any) => (v === "" || v === null || v === undefined ? null : Number(v));
       const body = {
         display_name: f.display_name, gender: f.gender, gender_description: f.gender_description,
-        home_state: f.home_state, home_city: f.home_city, home_area: f.home_area, travel_preference: f.travel_preference,
+        current_state: f.current_state, current_city: f.current_city, home_state: f.home_state, home_city: f.home_city, home_area: f.home_area, travel_preference: f.travel_preference,
         experience_level: f.experience_level, experience_years: num(f.experience_years), experience_notes: f.experience_notes,
         height_cm: num(f.height_cm), measurements: f.measurements, show_measurements: f.show_measurements,
         appearance: f.appearance, show_appearance: f.show_appearance, bio: f.bio, skills: f.skills,
@@ -120,7 +120,7 @@ function Editor() {
         <h1 className="text-[36px]">Profile details</h1>
         <StatusPill tone={STATUS_TONE[p.status]}>{p.status_label}</StatusPill>
       </div>
-      {sp.get("welcome") && <div className="mt-4"><Alert tone="success">Welcome! Fill in your details, add at least {p.min_photos} photos and one intro video, then submit your profile for review.</Alert></div>}
+      {sp.get("welcome") && <div className="mt-4"><Alert tone="success">Welcome! Fill in your details, add {p.min_photos} to {p.max_photos} photos, then submit your profile for review.</Alert></div>}
       {p.review_message && ["changes_requested", "rejected"].includes(p.status) && <div className="mt-4"><Alert tone="warn"><strong>Note from the agency:</strong> {p.review_message}</Alert></div>}
       {live && <div className="mt-4"><Alert>Your profile is live. Changes to public details are reviewed by the agency before they appear. Rate and availability updates apply straight away.</Alert></div>}
 
@@ -148,6 +148,20 @@ function Editor() {
             <Field label="Home location" id="hs" required error={fe("home_state") || fe("home_city") || fe("home_area")} hint="Brands see your city and area only — never your address.">
               <LocationSelect catalog={catalog} value={{ state: f.home_state, city: f.home_city, area: f.home_area }} onChange={(v) => setF({ ...f, home_state: v.state, home_city: v.city, home_area: v.area })} ids={{ state: "hs" }} />
             </Field>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Current state" id="current-state" error={fe("current_state")}>
+                <Select id="current-state" value={f.current_state ?? ""} onChange={e => setF({ ...f, current_state: Number(e.target.value) || null, current_city: null })}>
+                  <option value="">Same as home</option>
+                  {catalog?.states.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+                </Select>
+              </Field>
+              <Field label="Current city" id="current-city" error={fe("current_city")} hint="Brands see your current location when provided.">
+                <Select id="current-city" required={!!f.current_state} disabled={!f.current_state} value={f.current_city ?? ""} onChange={e => setF({ ...f, current_city: Number(e.target.value) || null })}>
+                  <option value="">{f.current_state ? "Choose a city" : "Same as home"}</option>
+                  {catalog?.cities.filter(c => c.parent_id === f.current_state).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </Select>
+              </Field>
+            </div>
             <Field label="Willingness to travel" id="tr">
               <Select id="tr" value={f.travel_preference} onChange={set("travel_preference")}>
                 <option value="local">Local only</option><option value="selected">Selected cities</option><option value="state">Anywhere in my state(s)</option><option value="pan_india">Pan India</option>
@@ -237,7 +251,7 @@ function Editor() {
           <h2 className="text-xl">Rate and availability</h2>
           <p className="mt-1 text-[14px] text-muted">Your rate is private. The agency uses it to prepare quotations.</p>
           <div className="mt-5 grid gap-5 sm:grid-cols-3">
-            <Field label="Expected rate per session (₹)" id="rt" required error={fe("session_rate")}><Input id="rt" type="number" min={0} step={500} value={f.session_rate} onChange={set("session_rate")} /></Field>
+            <Field label="Expected rate per session (₹, in rupees)" id="rt" required error={fe("session_rate")}><Input id="rt" type="number" min={0} step={1} value={f.session_rate} onChange={set("session_rate")} /></Field>
             <Field label="Session length (hours)" id="sh"><Input id="sh" type="number" min={1} max={24} value={f.session_hours} onChange={set("session_hours")} /></Field>
             <Field label="Available from" id="af"><Input id="af" type="date" value={f.available_from || ""} onChange={set("available_from")} /></Field>
           </div>
@@ -257,8 +271,7 @@ function Editor() {
             {msg && <Alert tone="success">{msg}</Alert>}
             <div className="flex flex-wrap items-center gap-3">
               <Button type="submit" variant={canSubmit ? "outline" : "primary"} busy={busy}>Save changes</Button>
-              {canSubmit && !p.intro?.url && <Link className="text-sm font-semibold underline" href="/model/photos">Add required intro video</Link>}
-              {canSubmit && <Button disabled={!p.intro?.url} type="button" onClick={submit} busy={submitting}>Save and submit for review</Button>}
+              {canSubmit && <Button type="button" onClick={submit} busy={submitting}>Save and submit for review</Button>}
               {canSubmit && p.submission_problems.length > 0 && <span className="text-[13px] text-muted">Still needed: {p.submission_problems.length} item{p.submission_problems.length > 1 ? "s" : ""}. <Link href="/model/dashboard" className="underline">See checklist</Link></span>}
             </div>
           </div>

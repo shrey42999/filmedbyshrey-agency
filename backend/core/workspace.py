@@ -12,12 +12,12 @@ from casting.models import Booking, CampaignEnquiry, Payment, Quote
 from core.models import ContactMessage, Report
 from core.staff_site import staff_site
 from portfolio.models import PortfolioEnquiry
-from talent.models import IntroVideo, ModelProfile, ProfileMedia
+from talent.models import IntroVideo, ModelProfile
 
 # The permissions and URLs come from the registered record handlers.
 GROUPS = {
     "Talent": [
-        ("modelprofile", "Models", "users"), ("profilemedia", "Photo review", "photo"),
+        ("modelprofile", "Models", "users"), ("profilemedia", "Photos", "photo"),
         ("introvideo", "Intro videos", "camera"),
         ("modelbadge", "Badges", "badge"), ("organization", "Brands", "office"),
         ("shortlist", "Shortlists", "heart"),
@@ -27,6 +27,7 @@ GROUPS = {
         ("campaignenquiry", "Brand enquiries", "inbox"), ("portfolioenquiry", "Portfolio requests", "camera"),
         ("booking", "Bookings", "calendar"), ("quote", "Quotes", "file"),
         ("contract", "Contracts", "pen"), ("portfoliopackage", "Packages", "box"),
+        ("portfoliopage", "Portfolio page", "file"), ("shootcategory", "My work", "photo"),
     ],
     "Finance": [("payment", "Payments", "card"), ("payout", "Payouts", "wallet")],
     "Inbox": [
@@ -58,6 +59,9 @@ def navigation(request, apps):
                 current = link
             links.append(link)
             sections[key] = link
+        if label == "Studio" and (request.user.is_superuser or request.user.has_perms(
+                ["portfolio.change_portfoliopackage", "portfolio.change_shootcategory", "portfolio.change_shootphoto"])):
+            links.insert(0, dict(key="editor", name="Portfolio editor", icon="photo", url="/portfolio-editor", add=None))
         if links:
             groups.append((label, links))
     return dict(groups_nav=groups, sections=sections, current_section=current)
@@ -106,7 +110,6 @@ def work_queue(request, sections):
     rows = [
         ("Profiles pending review", models.filter(status__in=("submitted", "under_review")), "status__in=submitted,under_review"),
         ("Intro videos awaiting review", IntroVideo.objects.filter(state="pending"), "state__exact=pending"),
-        ("Photos awaiting moderation", ProfileMedia.objects.filter(moderation_state="pending"), "moderation_state__exact=pending"),
         ("New brand enquiries", campaigns.filter(status="new"), "status__exact=new"),
         ("New portfolio requests", portfolio.filter(status="new"), "status__exact=new"),
         ("Profile edits", models.exclude(pending_changes={}), "pending=yes"),

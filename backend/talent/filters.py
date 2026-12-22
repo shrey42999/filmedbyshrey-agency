@@ -76,17 +76,17 @@ def work_location_q(loc):
         city = loc.parent
         state = city.parent if city else None
         ids = [loc.pk] + ([city.pk] if city else []) + ([state.pk] if state else [])
-        home = Q(home_area=loc) | Q(home_city=city, home_area__isnull=True)
+        home = Q(current_city=city) | Q(home_area=loc) | Q(home_city=city, home_area__isnull=True)
     elif loc.kind == Location.CITY:
         state = loc.parent
         area_ids = list(Location.objects.filter(parent=loc).values_list("pk", flat=True))
         ids = [loc.pk] + area_ids + ([state.pk] if state else [])
-        home = Q(home_city=loc)
+        home = Q(home_city=loc) | Q(current_city=loc)
     else:
         city_ids = list(Location.objects.filter(parent=loc).values_list("pk", flat=True))
         area_ids = list(Location.objects.filter(parent_id__in=city_ids).values_list("pk", flat=True))
         ids = [loc.pk] + city_ids + area_ids
-        home = Q(home_state=loc)
+        home = Q(home_state=loc) | Q(current_state=loc)
     wl = ModelWorkLocation.objects.filter(model=OuterRef("pk"), location_id__in=ids)
     return Exists(wl) | Q(travel_preference="pan_india") | home
 

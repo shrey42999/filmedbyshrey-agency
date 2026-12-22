@@ -5,6 +5,10 @@ from django.contrib.auth.models import Group
 from django.contrib.auth.admin import GroupAdmin
 from django.contrib.sessions.models import Session
 
+from django.urls import path, reverse
+from django.utils.html import format_html
+
+from accounts import assist
 from accounts.models import Organization, OrganizationMember, User
 from core.audit import audit
 from core.permissions import has_perm
@@ -60,6 +64,19 @@ class UserAdmin(StaffManageMixin, BaseUserAdmin):
     )
     readonly_fields = ("last_login", "date_joined", "consent_at")
     actions = ["deactivate", "revoke_sessions"]
+
+    def get_urls(self):
+        return [path("<uuid:pk>/assist/", self.admin_site.admin_view(assist.begin), name="assist")] + super().get_urls()
+
+    def get_list_display(self, request):
+        fields = super().get_list_display(request)
+        return ("email", "access", *fields[1:]) if assist.can_assist(request.user) else fields
+
+    @admin.display(description="Profile access")
+    def access(self, obj):
+        if assist.eligible(obj):
+            return format_html('<a class="button" href="{}">Sign in as</a>', reverse("admin:assist", args=[obj.pk]))
+        return "—"
 
     def get_readonly_fields(self, request, obj=None):
         ro = list(self.readonly_fields)

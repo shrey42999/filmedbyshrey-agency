@@ -133,18 +133,17 @@ def submission_problems(profile, site=None):
         problems.append("Please give consent to display your approved profile details, photos and intro video.")
     if not profile.session_rate_paise:
         problems.append("Enter your expected session rate (kept private).")
-    if not IntroVideo.objects.filter(model=profile, state__in=("pending", "approved")).exists():
-        problems.append("Upload a required intro video (up to 60 seconds) and wait for processing.")
     usable = profile.media.exclude(moderation_state=ProfileMedia.REJECTED).count()
     if usable < site.min_photos_to_publish:
-        problems.append(f"Upload at least {site.min_photos_to_publish} photos (e.g. headshot, full length, another look).")
+        problems.append("Upload at least one photo.")
     if not profile.user.email_verified and settings.REQUIRE_EMAIL_VERIFICATION:
         problems.append("Verify your email address first.")
     return problems
 
 
 @transaction.atomic
-def submit_for_review(profile, actor, request=None):
+def submit_for_review(profile, actor, request=None, *, immediate_review=False):
+    profile = ModelProfile.objects.select_for_update().get(pk=profile.pk)
     problems = submission_problems(profile)
     if problems:
         raise ValidationError(problems)
@@ -152,10 +151,17 @@ def submit_for_review(profile, actor, request=None):
     profile.submitted_at = timezone.now()
     profile.review_message = ""
     profile.save()
+    if immediate_review:
+        return profile
     from core.notify import notify_agency
 
     notify_agency("Model profile submitted for review", f"{profile.public_id} submitted their profile.", f"/staff/talent/modelprofile/{profile.pk}/change/")
     return profile
+
+
+def require_photo(profile):
+    if not profile.media.filter(moderation_state=ProfileMedia.APPROVED).exists():
+        raise ValidationError("Add at least one photo to publish the profile.")
 
 
 def _publish_media(profile):
@@ -171,26 +177,13 @@ def _unpublish_media(profile):
         m.save(update_fields=["public_image", "public_thumb"])
 
 
-@transaction.atomic
-def approve_media(media, actor, request=None):
+def save_photo(media):
+    # Eligibility is automatic. Only live profiles get public derivatives.
     media.moderation_state = ProfileMedia.APPROVED
-    media.reviewed_by, media.reviewed_at, media.rejection_reason = actor, timezone.now(), ""
     if media.model.status == ModelProfile.APPROVED:
         media_lib.publish(media)
     media.save()
     _ensure_cover(media.model)
-    audit(actor, "media:approve", media, request=request)
-
-
-@transaction.atomic
-def reject_media(media, actor, reason, request=None):
-    media.moderation_state = ProfileMedia.REJECTED
-    media.reviewed_by, media.reviewed_at, media.rejection_reason = actor, timezone.now(), reason[:200]
-    media.is_cover = False
-    media_lib.unpublish(media)
-    media.save()
-    _ensure_cover(media.model)
-    audit(actor, "media:reject", media, reason=reason, request=request)
 
 
 def _ensure_cover(profile):
@@ -206,20 +199,11 @@ def review_profile(profile, decision, actor, message="", internal_notes="", appr
     site = SiteSettings.get()
     if decision == "approved":
         intro = IntroVideo.objects.select_for_update().filter(model=profile).first()
-        if not intro or intro.state not in ("pending", "approved"):
-            raise ValidationError("A processed intro video is required before publishing.")
-        if intro.state == "pending":
-            if not approve_pending_media:
-                raise ValidationError("Review and approve the intro video before publishing.")
+        if intro and intro.state == "pending" and approve_pending_media:
             intro.state = "approved"
             intro.save()
             audit(actor, "intro:approve", intro, request=request)
-        if approve_pending_media:
-            for m in profile.media.filter(moderation_state=ProfileMedia.PENDING):
-                approve_media(m, actor, request)
-        approved_count = profile.media.filter(moderation_state=ProfileMedia.APPROVED).count()
-        if approved_count < site.min_photos_to_publish:
-            raise ValidationError(f"At least {site.min_photos_to_publish} approved photos are required to publish (currently {approved_count}).")
+        require_photo(profile)
         if profile.age is not None and profile.age < site.min_model_age:
             raise ValidationError(f"Model is under the minimum age of {site.min_model_age}.")
         if profile.status == ModelProfile.SUBMITTED:
@@ -257,6 +241,8 @@ def set_visibility(profile, new_status, actor, reason="", request=None):
     """Staff/model hide, suspend, archive or restore a profile."""
     transition(profile, new_status, actor, reason=reason, request=request)
     if new_status == ModelProfile.APPROVED:
+        require_photo(profile)
+        _ensure_cover(profile)
         _publish_media(profile)
     else:
         _unpublish_media(profile)

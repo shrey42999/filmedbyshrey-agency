@@ -89,10 +89,6 @@ class AgencyFlowTests(TestCase):
             r = c.post("/api/v1/model/me/media", {"file": SimpleUploadedFile(f"me{i}.jpg", jpeg_bytes(), "image/jpeg"), "consent": "true"}, format="multipart")
             self.assertEqual(r.status_code, 201, r.content)
 
-        from talent.models import IntroVideo
-        IntroVideo.objects.create(model=ModelProfile.objects.get(user=r.wsgi_request.user),
-                                  file="intro/test.mp4", state="pending")
-
     def approved_model(self, email, phone, followers, **kw):
         c = self.register_model(email, phone)
         self.complete_profile(c, followers=followers, **kw)
@@ -123,6 +119,100 @@ class AgencyFlowTests(TestCase):
         self.assertEqual(sorted(me["work_location_ids"]), sorted([self.mum.pk, self.hyd.pk]))
         self.assertEqual(c.post("/api/v1/model/me/submit").status_code, 200)
         self.assertEqual(ModelProfile.objects.get(public_id=me["public_id"]).status, "submitted")
+
+    def test_profile_only_photo_review(self):
+        c = self.register_model()
+        self.complete_profile(c)
+        profile = ModelProfile.objects.get()
+        url = "/api/v1/model/me/media"
+        for photo in profile.media.all():
+            self.assertEqual(c.delete(f"{url}/{photo.pk}").status_code, 204)
+        self.assertEqual(c.post("/api/v1/model/me/submit").status_code, 400)
+
+        def upload():
+            data = {"file": SimpleUploadedFile("me.jpg", jpeg_bytes(), "image/jpeg"), "consent": "true"}
+            self.assertEqual(c.post(url, data, format="multipart").status_code, 201)
+
+        upload()
+        photo = profile.media.get()
+        self.assertFalse(photo.public_image)
+        self.assertEqual(c.post("/api/v1/model/me/submit").status_code, 200)
+        self.assertEqual(c.delete(f"{url}/{photo.pk}").status_code, 400)
+        profile.refresh_from_db()
+        ts.review_profile(profile, "approved", self.staff)
+        photo.refresh_from_db()
+        self.assertTrue(photo.public_image)
+        self.assertEqual(c.delete(f"{url}/{photo.pk}").status_code, 400)
+        upload()
+        self.assertTrue(profile.media.exclude(pk=photo.pk).get().public_image)
+        self.assertEqual(c.delete(f"{url}/{photo.pk}").status_code, 204)
+        self.assertTrue(profile.media.get().is_cover)
+
+    def test_admin_profile_access(self):
+        from core.models import AuditLog
+        model = self.register_model()
+        self.brand()
+        u = User.objects.get(role="model")
+        b = User.objects.get(role="client")
+        staff = self.staffc
+        url = f"/staff/accounts/user/{u.pk}/assist/"
+        self.assertContains(staff.get("/staff/accounts/user/"), url)
+        self.assertContains(staff.get(url), u.email)
+        self.assertEqual(staff.get("/api/v1/auth/me").json()["id"], str(self.staff.pk))
+        self.assertEqual(model.post(url).status_code, 302)
+        self.assertNotIn("assist", model.session)
+        csrf_client = APIClient(enforce_csrf_checks=True)
+        csrf_client.force_login(self.staff)
+        self.assertEqual(csrf_client.post(url).status_code, 403)
+        self.assertNotIn("assist", csrf_client.session)
+        self.assertEqual(staff.post(f"/staff/accounts/user/{self.staff.pk}/assist/").status_code, 403)
+        self.assertRedirects(staff.post(url), "/model/profile", fetch_redirect_response=False)
+        self.assertTrue(staff.get("/api/v1/auth/me").json()["assisted"])
+        staff.credentials(HTTP_X_ASSIST_ACCOUNT=str(u.pk))
+        self.assertEqual(staff.patch("/api/v1/model/me", {"display_name": "Sky"}, format="json").status_code, 200)
+        self.assertEqual(model.get("/api/v1/model/me").json()["display_name"], "Sky")
+        self.assertTrue(AuditLog.objects.filter(actor=self.staff, action="assist:edit", object_id=str(u.pk)).exists())
+        for path in ("auth/password-change", "auth/deletion-request", "model/me/visibility", "model/gigs"):
+            self.assertEqual(staff.post("/api/v1/" + path).status_code, 403)
+        self.assertRedirects(staff.post(f"/staff/accounts/user/{b.pk}/assist/"), "/brand/company", fetch_redirect_response=False)
+        org = "/api/v1/client/organization"
+        self.assertEqual(staff.patch(org, {"name": "Stale"}).status_code, 409)
+        staff.credentials(HTTP_X_ASSIST_ACCOUNT=str(b.pk))
+        self.assertEqual(staff.patch(org, {"name": "Brand Studio"}, format="json").status_code, 200)
+        self.assertEqual(b.organization.name, "Brand Studio")
+        self.assertEqual(staff.post("/api/v1/auth/assist/stop").status_code, 200)
+        staff.credentials()
+        self.assertEqual(staff.get("/api/v1/auth/me").json()["id"], str(self.staff.pk))
+        staff.post(url)
+        session = staff.session
+        session["assist"]["until"] = 0
+        session.save()
+        self.assertFalse(staff.get("/api/v1/auth/me").json().get("assisted"))
+        staff.post(url)
+        u.is_active = False
+        u.save()
+        self.assertFalse(staff.get("/api/v1/auth/me").json().get("assisted"))
+
+    def test_staff_publish_complete_draft(self):
+        c = self.register_model()
+        self.complete_profile(c)
+        p = ModelProfile.objects.get()
+        url = f"/staff/talent/modelprofile/{p.pk}/review/"
+        consent = p.publish_consent_at
+        p.publish_consent_at = None
+        p.save()
+        self.assertContains(self.staffc.post(url, {"decision": "approved"}), "give consent")
+        p.refresh_from_db()
+        self.assertEqual(p.status, "draft")
+        self.assertIsNone(p.submitted_at)
+        p.publish_consent_at = consent
+        p.save()
+        self.assertEqual(self.staffc.post(url, {"decision": "approved"}).status_code, 302)
+        p.refresh_from_db()
+        self.assertEqual(p.status, "approved")
+        self.assertTrue(p.submitted_at)
+        self.assertTrue(p.approved_at)
+        self.assertTrue(self.brand().get("/api/v1/talent/" + p.public_id).json()["cover_url"])
 
     def test_bio_rejects_contact_details(self):
         c = self.register_model()
@@ -330,6 +420,90 @@ class AgencyFlowTests(TestCase):
         self.assertEqual(b2.get(f"/api/v1/contracts/{ct.id}/download").status_code, 404)
         self.assertEqual(mc.get(f"/api/v1/contracts/{ct.id}/download").status_code, 404)
 
+    def test_portfolio_section_order(self):
+        url = "/api/v1/portfolio-editor"
+        public = "/api/v1/packages"
+        guest = APIClient()
+        for group, action in [("results", "package_order"), ("categories", "category_order")]:
+            ids = [item["id"] for item in guest.get(public).json()[group]]
+            self.assertGreater(len(ids), 1)
+            ids.reverse()
+            payload = {"op": action, "ids": ids}
+            self.assertEqual(guest.post(url, payload, format="json").status_code, 403)
+            self.assertEqual(self.staffc.post(url, payload, format="json").status_code, 200)
+            for invalid in (ids[:-1], ids[1:] + [ids[-1]]):
+                result = self.staffc.post(url, {"op": action, "ids": invalid}, format="json")
+                self.assertEqual(result.status_code, 400)
+            self.assertEqual([item["id"] for item in guest.get(public).json()[group]], ids)
+
+    def test_visual_portfolio_editor(self):
+        from portfolio.models import ShootCategory, ShootPhoto
+        import uuid
+
+        url = "/api/v1/portfolio-editor"
+        guest = APIClient()
+        for c in (guest, self.brand(), self.register_model()):
+            self.assertEqual(c.get(url).status_code, 403)
+            self.assertEqual(c.post(url, {"op": "category", "name": "Hidden"}).status_code, 403)
+        self.assertContains(self.staffc.get("/staff/"), "/portfolio-editor")
+        staff = self.staffc
+        pkg = staff.get(url).json()["results"][0]
+        pkg.update(op="package", price_paise="4750.50", inclusions="Portraits", exclusions="", summary="Studio")
+        result = staff.post(url, pkg, format="json")
+        self.assertEqual(result.status_code, 200, result.content)
+        self.assertEqual(PortfolioPackage.objects.get(pk=pkg["id"]).price_paise, 475050)
+        self.assertEqual(staff.post(url, {"op": "category", "name": "Portraits"}).status_code, 200)
+        cat = ShootCategory.objects.get(name="Portraits")
+        for j in range(2):
+            uid = str(uuid.uuid4())
+            image = jpeg_bytes() + (b" " * 16000000 if j else b"")
+            size = 4194304
+            for offset in range(0, len(image), size):
+                result = staff.post(url, {"op": "upload", "upload": uid, "category": cat.pk, "rights": "yes",
+                    "offset": offset, "last": "yes" if offset+size >= len(image) else "no",
+                    "file": SimpleUploadedFile("part", image[offset:offset+size])}, format="multipart")
+                self.assertEqual(result.status_code, 200, result.content)
+            with cat.photos.last().original.open() as fp:
+                self.assertEqual(fp.read(), image)
+        ids = [photo.pk for photo in cat.photos.all()][::-1]
+        self.assertEqual(staff.post(url, {"op": "order", "ids": ids}, format="json").status_code, 200)
+        self.assertEqual(staff.post(url, {"op": "order", "ids": ids[:1]}, format="json").status_code, 400)
+        gallery = guest.get("/api/v1/packages").json()["categories"][-1]
+        self.assertEqual([x["id"] for x in gallery["photos"]], ids)
+        self.assertNotIn("caption", gallery["photos"][0])
+        self.assertNotIn("original", gallery["photos"][0])
+        self.assertEqual(staff.post(url, {"op": "hide", "id": ids[0]}).status_code, 200)
+        self.assertFalse(ShootPhoto.objects.get(pk=ids[0]).is_active)
+
+    def test_public_gallery(self):
+        from portfolio.models import ShootCategory
+        from portfolio.admin import PackageForm
+        cat = ShootCategory.objects.get(name="Western")
+        url = f"/staff/portfolio/shootcategory/{cat.pk}/change/"
+        self.assertContains(self.staffc.get(url), "photos-TOTAL_FORMS")
+        result = self.staffc.post(url, {
+            "name": cat.name, "sort_order": 0, "is_active": "on",
+            "photos-TOTAL_FORMS": 1, "photos-INITIAL_FORMS": 0,
+            "photos-0-image": SimpleUploadedFile("work.jpg", jpeg_bytes(), "image/jpeg"),
+            "photos-0-sort_order": 0, "photos-0-is_active": "on", "photos-0-rights_confirmed": "on",
+        })
+        self.assertEqual(result.status_code, 302)
+        self.assertTrue(cat.photos.get().image.name.endswith(".webp"))
+        ShootCategory.objects.create(name="New category")
+        pkg = PortfolioPackage.objects.first()
+        form = PackageForm(instance=pkg)
+        self.assertEqual(form.initial["price_paise"], pkg.price_paise // 100)
+        for client in [APIClient(), self.brand(), self.register_model()]:
+            data = client.get("/api/v1/packages").json()
+            self.assertEqual(len(data["categories"]), 8)
+            self.assertTrue(data["categories"][0]["photos"])
+            self.assertEqual(client.get("/api/v1/packages/" + pkg.slug).status_code, 200)
+        cat.photos.update(is_active=False)
+        self.assertFalse(APIClient().get("/api/v1/packages").json()["categories"][0]["photos"])
+        cat.is_active = False
+        cat.save()
+        self.assertNotIn(cat.name, [c["name"] for c in APIClient().get("/api/v1/packages").json()["categories"]])
+
     def test_packages_and_price_snapshot(self):
         c = self.register_model()
         r = c.get("/api/v1/packages").json()["results"]
@@ -515,8 +689,7 @@ class AgencyFlowTests(TestCase):
         for user in (model, APIClient()):
             for path in ("talent", "talent/featured", f"talent/{profile.public_id}", "client/gigs"):
                 self.assertEqual(user.get("/api/v1/" + path).status_code, 403)
-        for path in ("packages", "packages/test", "model/gigs"):
-            self.assertEqual(brand.get("/api/v1/" + path).status_code, 403)
+        self.assertEqual(brand.get("/api/v1/model/gigs").status_code, 403)
         self.assertEqual(brand.post("/api/v1/model/portfolio-enquiries", {}).status_code, 403)
         url = "/api/v1/client/gigs"
         board = "/api/v1/model/gigs"
@@ -564,15 +737,28 @@ class AgencyFlowTests(TestCase):
         model = self.register_model()
         brand = self.brand()
         self.complete_profile(model)
-        IntroVideo.objects.all().delete()
-        self.assertEqual(model.post("/api/v1/model/me/submit").status_code, 400)
+        self.assertFalse(IntroVideo.objects.exists())
         self.assertEqual(upload(SimpleUploadedFile("bad.mp4", b"fake")).status_code, 400)
         self.assertEqual(upload(clip(61)).status_code, 400)
         self.assertEqual(upload([clip(1), clip(1)]).status_code, 400)
         self.assertEqual(upload(clip(60)).status_code, 202)
         old = IntroVideo.objects.get()
         self.assertEqual(old.state, "pending")
-        self.assertEqual(upload(clip(2, "1080x1920", "mov")).status_code, 202)
+        from unittest.mock import patch as mock_patch
+        run = subprocess.run
+        attempts = []
+
+        def timeout_once(args, **kwargs):
+            if args[0] == "ffmpeg" and "-vf" in args:
+                attempts.append(args[args.index("-vf") + 1])
+                if len(attempts) == 1:
+                    raise subprocess.TimeoutExpired(args, 240)
+            return run(args, **kwargs)
+
+        with mock_patch("talent.video.subprocess.run", side_effect=timeout_once):
+            self.assertEqual(upload(clip(2, "1080x1920", "mov")).status_code, 202)
+        self.assertEqual(len(attempts), 2)
+        self.assertIn("fps=15", attempts[-1])
         video = IntroVideo.objects.get()
         self.assertNotEqual(video.pk, old.pk)
         self.assertFalse(old.file.storage.exists(old.file.name))
@@ -585,7 +771,6 @@ class AgencyFlowTests(TestCase):
         self.assertEqual(self.staffc.get(url).status_code, 200)
         self.assertEqual(model.post("/api/v1/model/me/submit").status_code, 200)
         ts.review_profile(video.model, "approved", self.staff, approve_pending_media=True)
-        self.assertEqual(model.delete("/api/v1/model/me/intro").status_code, 409)
         self.assertEqual(brand.get(f"/api/v1/talent/{video.model.public_id}").json()["intro_url"], url)
         result = brand.get(url, HTTP_RANGE="bytes=0-15")
         self.assertEqual(result.status_code, 206)
@@ -593,3 +778,28 @@ class AgencyFlowTests(TestCase):
         self.assertEqual(brand.get(url, HTTP_RANGE="bytes=999999999-").status_code, 416)
         ts.set_visibility(video.model, "hidden", self.staff, reason="test")
         self.assertEqual(brand.get(url).status_code, 404)
+        self.assertEqual(model.delete("/api/v1/model/me/intro").status_code, 204)
+
+    def test_location_photo_limit_and_rupees(self):
+        from talent.admin import ProfileAdminForm
+        c = self.register_model()
+        self.complete_profile(c)
+        url = "/api/v1/model/me"
+        self.assertEqual(c.patch(url, {"current_state": self.ka.pk, "current_city": self.mum.pk}, format="json").status_code, 400)
+        result = c.patch(url, {"current_state": self.mh.pk, "current_city": self.mum.pk}, format="json")
+        self.assertEqual(result.json()["current_city"], self.mum.pk)
+        self.assertEqual(result.json()["max_photos"], 4)
+        for status in (201, 400):
+            r = c.post(url + "/media", {"file": SimpleUploadedFile("four.jpg", jpeg_bytes(), "image/jpeg"), "consent": "true"}, format="multipart")
+            self.assertEqual(r.status_code, status)
+        profile = ModelProfile.objects.get()
+        form = ProfileAdminForm(instance=profile)
+        self.assertEqual(form.initial["session_rate_paise"], 15000)
+        form.cleaned_data = {"session_rate_paise": 12345}
+        self.assertEqual(form.clean_session_rate_paise(), 1234500)
+        self.assertEqual(c.post(url + "/submit").status_code, 200)
+        profile.refresh_from_db()
+        ts.review_profile(profile, "approved", self.staff, approve_pending_media=True)
+        detail = self.brand().get("/api/v1/talent/" + profile.public_id).json()
+        self.assertEqual(detail["base_city"], self.mum.name)
+        self.assertIsNone(detail["intro_url"])

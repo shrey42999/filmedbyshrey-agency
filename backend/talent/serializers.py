@@ -52,8 +52,8 @@ def talent_card(profile, site, preview=False):
     data = {
         "public_id": profile.public_id,
         "display_name": profile.public_name(site),
-        "base_city": _loc_name(profile.home_city),
-        "base_state": _loc_name(profile.home_state),
+        "base_city": _loc_name(profile.current_city or profile.home_city),
+        "base_state": _loc_name(profile.current_state or profile.home_state),
         "categories": [mc.category.name for mc in profile.categories.all()],
         "verified": bool(getattr(profile, "is_verified", False)),
         "featured": bool(getattr(profile, "is_featured", False)),
@@ -89,7 +89,7 @@ def talent_detail(profile, site, preview=False):
         work.append(str(wl.location))
     data.update(
         {
-            "base_area": _loc_name(profile.home_area),
+            "base_area": _loc_name(profile.home_area) if not profile.current_city_id or profile.current_city_id == profile.home_city_id else None,
             "work_locations": work,
             "travel_preference": profile.get_travel_preference_display(),
             "languages_detail": [{"name": ml.language.name, "proficiency": ml.get_proficiency_display() if ml.proficiency else None} for ml in profile.languages.all()],
@@ -129,7 +129,7 @@ class MyProfileSerializer(serializers.ModelSerializer):
     class Meta:
         model = ModelProfile
         fields = [
-            "display_name", "gender", "gender_description", "home_state", "home_city", "home_area", "travel_preference",
+            "display_name", "gender", "gender_description", "home_state", "home_city", "home_area", "current_state", "current_city", "travel_preference",
             "experience_level", "experience_years", "experience_notes", "height_cm", "measurements", "show_measurements",
             "appearance", "show_appearance", "bio", "skills", "availability_notes", "available_from",
             "legal_name", "date_of_birth", "session_hours", "additional_rates",
@@ -170,6 +170,10 @@ class MyProfileSerializer(serializers.ModelSerializer):
         return out
 
     def validate(self, attrs):
+        state = attrs.get("current_state", getattr(self.instance, "current_state", None))
+        current = attrs.get("current_city", getattr(self.instance, "current_city", None))
+        if bool(state) != bool(current) or (current and current.parent_id != state.pk):
+            raise serializers.ValidationError({"current_city": "Choose a current city in the selected state, or clear both fields."})
         st, city, area = attrs.get("home_state"), attrs.get("home_city"), attrs.get("home_area")
         if st and st.kind != Location.STATE:
             raise serializers.ValidationError({"home_state": "Choose a state."})
@@ -208,6 +212,8 @@ def my_profile_payload(profile, site):
         "display_name": profile.display_name,
         "gender": profile.gender,
         "gender_description": profile.gender_description,
+        "current_state": profile.current_state_id,
+        "current_city": profile.current_city_id,
         "home_state": profile.home_state_id,
         "home_city": profile.home_city_id,
         "home_area": profile.home_area_id,

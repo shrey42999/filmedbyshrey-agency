@@ -58,7 +58,7 @@ export default function IntroVideo({ profile }: { profile: MyProfile }) {
   }
 
   async function save(remove = false) {
-    if (remove && !window.confirm("Delete your intro video? You’ll need a new one to submit your profile.")) return;
+    if (remove && !window.confirm("Delete your intro video?")) return;
     setBusy(true);
     setError("");
     try {
@@ -84,7 +84,7 @@ export default function IntroVideo({ profile }: { profile: MyProfile }) {
     <Card className="mt-6">
       <div className="flex items-center gap-3">
         <h2 className="text-xl">Intro video</h2>
-        <span className="rounded-full bg-blush px-3 py-1 text-xs font-semibold text-studio">Required</span>
+        <span className="rounded-full bg-blush px-3 py-1 text-xs font-semibold text-studio">Optional</span>
       </div>
       <p className="mt-2 text-sm text-muted">Upload one MP4 or MOV up to 60 seconds and 50 MB. Introduce yourself and your experience without sharing personal contact details. We compress it to 720p.</p>
       {url && <video key={url} className="mt-4 max-h-80 w-full rounded-2xl bg-ink" controls playsInline preload="metadata" src={url}
@@ -105,7 +105,7 @@ export default function IntroVideo({ profile }: { profile: MyProfile }) {
           <Button variant="outline" disabled={busy} onClick={() => setChoice(null)}>Cancel</Button>
         </> : <>
           <Button variant="outline" disabled={busy} onClick={() => input.current?.click()}>{video ? "Replace video" : "Choose intro video"}</Button>
-          {video && ["draft", "changes_requested", "rejected"].includes(profile.status) &&
+          {video &&
             <Button variant="ghost" disabled={busy} onClick={() => save(true)}>Delete video</Button>}
         </>}
       </div>}

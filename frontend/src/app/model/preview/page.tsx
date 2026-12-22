@@ -11,13 +11,13 @@ export default function Preview() {
   const [i, setI] = useState(0);
   if (loading || !p || !c) return <Spinner />;
   const photos = [...p.media.filter((m) => m.moderation_state !== "rejected")].sort((a, b) => Number(b.is_cover) - Number(a.is_cover));
-  const city = c.cities.find((x) => x.id === p.home_city)?.name;
+  const city = c.cities.find((x) => x.id === (p.current_city ?? p.home_city))?.name;
   const langs = p.languages.map((l) => c.languages.find((x) => x.id === l.id)?.name).filter(Boolean).join(", ");
   const cats = p.category_ids.map((id) => c.categories.find((x) => x.id === id)?.name).filter(Boolean);
   return (
     <div>
       <h1 className="text-[36px]">Profile preview</h1>
-      <div className="mt-3"><Alert>This is roughly how brands will see your profile. Photos and videos still in review are included here but hidden from brands until approved. Your rate, contact details and Instagram handle are never shown.</Alert></div>
+      <div className="mt-3"><Alert>This is roughly how brands will see your profile. Photos appear when your profile goes live. Your intro video appears after approval. Your rate, contact details and Instagram handle are never shown.</Alert></div>
       <div className="mt-8 grid gap-8 lg:grid-cols-[1fr_1fr]">
         <div>
           {photos.length ? (

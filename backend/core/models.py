@@ -57,8 +57,8 @@ class SiteSettings(models.Model):
     display_name_mode = models.CharField(max_length=10, choices=DISPLAY_CHOICES, default=DISPLAY_ALIAS)
 
     min_model_age = models.PositiveSmallIntegerField(default=18)
-    min_photos_to_publish = models.PositiveSmallIntegerField(default=3)
-    max_photos = models.PositiveSmallIntegerField(default=20)
+    min_photos_to_publish = models.PositiveSmallIntegerField(default=1)
+    max_photos = models.PositiveSmallIntegerField(default=4)
     max_photo_mb = models.PositiveSmallIntegerField(default=10)
     appearance_filter_enabled = models.BooleanField(
         default=False, help_text="Keep off until owner and legal/fairness review approve a casting use case"
